@@ -1,18 +1,22 @@
 /** Passenger event scheduling and resolution. */
 import type { SimContext } from './api';
-import { PASSENGER_EVENTS } from '../core/passengerEvents';
+import { CONTEXT_EVENTS, PASSENGER_EVENTS } from '../core/passengerEvents';
+import type { PassengerEventDef } from '../core/types';
 import { EVENTS } from '../core/config';
 import { addResource, hasCar, log } from './helpers';
 import { spawnWave } from './waves';
 import { addCar } from './train';
-import type { CarType } from '../core/types';
+import type { CarType, ResourceKey } from '../core/types';
 import { addCrew, boardPassengers, removePassengers } from './train';
 import { addMarks, offerRelics, hasRelic } from './loot';
 import { activeEventDef, eventStepKey, type ConversationOption } from '../core/conversations';
-import { unmetEventRequirement } from '../core/eventRequirements';
+import { eventContextHolds, unmetEventRequirement } from '../core/eventRequirements';
 import { chooseKeeperOption, prepareExpedition } from './conversations';
 import { TRACK_AMBUSH_EVENT, nearbyTrackEncounter } from '../core/trackEncounters';
 import { clearPlan } from './route';
+
+/** Contextual events have a short window, so they are likelier while it is open. Total frequency is unchanged. */
+const CONTEXT_WEIGHT = 2;
 
 export function updateEvents(ctx: SimContext): void {
   const { state, dt } = ctx;
@@ -21,9 +25,12 @@ export function updateEvents(ctx: SimContext): void {
   if (state.eventCooldown > 0) return;
   if (state.train.passengers <= 0 || state.boss.active || state.train.stopped) { state.eventCooldown = 8; return; }
   const sleeper = hasCar(state, 'sleeper');
-  let pool = PASSENGER_EVENTS.filter(e => !state.usedEvents.includes(e.id));  // node events are never scheduled
-  if (pool.length === 0) { state.usedEvents = []; pool = PASSENGER_EVENTS.slice(); }
-  const weights = pool.map(e => (e.negative ? (sleeper ? 0.5 : 1.2) : 1));
+  // node events are never scheduled; contextual ones only while their text is true
+  const local = CONTEXT_EVENTS.filter(e => eventContextHolds(state, e.context));
+  const eligible: PassengerEventDef[] = [...PASSENGER_EVENTS, ...local];
+  let pool = eligible.filter(e => !state.usedEvents.includes(e.id));
+  if (pool.length === 0) { state.usedEvents = []; pool = eligible; }
+  const weights = pool.map(e => (e.negative ? (sleeper ? 0.5 : 1.2) : 1) * ('context' in e ? CONTEXT_WEIGHT : 1));
   const def = ctx.rng.events.weighted(pool, weights);
   state.usedEvents.push(def.id);
   state.activeEvent = { defId: def.id, startedAt: state.time };
@@ -58,6 +65,8 @@ export function chooseEventOption(ctx: SimContext, index: number, expectedStep?:
   const rng = ctx.rng.events;
   let summary = '';
   const morale = (d: number) => { t.morale = Math.max(0, Math.min(100, t.morale + d)); };
+  // Stores can be full, so report what actually came aboard.
+  const gain = (key: ResourceKey, amount: number) => `+${Math.round(addResource(ctx, key, amount))} ${key}`;
   switch (def.id + ':' + index) {
     case 'stowaway:0': addCrew(state, 'surveyor', 'Wren'); addResource(ctx, 'food', -4); summary = 'Wren the surveyor joins the crew.'; ctx.bus.defer('crew:joined', { specialty: 'surveyor', name: 'Wren' }); break;
     case 'stowaway:1': addResource(ctx, 'coal', 6); summary = 'She shovels coal until the next stop.'; break;
@@ -92,6 +101,24 @@ export function chooseEventOption(ctx: SimContext, index: number, expectedStep?:
     case 'void_sermon:0': morale(5); summary = 'The medics talk them back.'; break;
     case 'void_sermon:1': morale(-6); summary = 'Doors locked. Nobody leaves.'; break;
     case 'void_sermon:2': removePassengers(ctx, 5, 'walked into the void'); morale(2); summary = 'Five walk west into the dark.'; break;
+    case 'weather_rain:0': summary = `The barrels fill and the stew goes further: ${gain('food', 7)}.`; morale(-5); break;
+    case 'weather_rain:1': addResource(ctx, 'scrap', -5); morale(9); summary = 'The roof holds. The barrels go back to the galley, dry.'; break;
+    case 'weather_rain:2': for (const c of t.cars) c.heat = Math.max(0, c.heat - 30); morale(-4); summary = 'Steam lifts off every car. The passengers move their bedding.'; break;
+    case 'weather_ashfall:0': addResource(ctx, 'scrap', -5); morale(8); summary = 'The vents are plated over. The coughing stops.'; break;
+    case 'weather_ashfall:1': summary = `Under the ash there is clinker that still burns: ${gain('coal', 8)}.`; morale(-5); break;
+    case 'weather_ashfall:2': for (const c of t.cars) c.heat = Math.min(120, c.heat + 12); summary = 'The ash settles like a blanket. Every car runs hotter under it.'; break;
+    case 'night_lamps:0': addResource(ctx, 'ammo', -12); morale(8); summary = 'The watch hits several shadows. The coach sleeps well.'; break;
+    case 'night_lamps:1': addResource(ctx, 'scrap', -5); for (const c of t.cars) c.hp = Math.min(c.maxHp, c.hp + 12); summary = 'Hammers all down the train. Every car is patched a little.'; break;
+    case 'night_lamps:2': summary = `The lamp oil goes in the firebox: ${gain('coal', 7)}. The coaches sit in the dark.`; morale(-4); break;
+    case 'line_central:0': addResource(ctx, 'scrap', -5); summary = `Paid, stamped and shovelled aboard: ${gain('coal', 11)}.`; break;
+    case 'line_central:1': addResource(ctx, 'rails', -6); summary = `He counts the rails twice and hands back change: ${gain('scrap', 12)}.`; break;
+    case 'line_central:2': morale(2); summary = 'He looks west, folds the bill and starts running.'; break;
+    case 'line_northern:0': addResource(ctx, 'food', -6); summary = `They eat standing up. The iron comes aboard: ${gain('scrap', 12)}.`; break;
+    case 'line_northern:1': addResource(ctx, 'scrap', -8); summary = `Handed over at arm's length: ${gain('ammo', 24)}.`; break;
+    case 'line_northern:2': morale(2); summary = 'The miners wave until the last car is past.'; break;
+    case 'line_southern:0': addResource(ctx, 'scrap', -5); summary = `The money goes in the tin: ${gain('food', 10)}.`; break;
+    case 'line_southern:1': summary = `The churns come aboard: ${gain('food', 8)}. Nobody mentions the tin.`; morale(-7); break;
+    case 'line_southern:2': morale(2); summary = 'The churns stay where they are. So does the price.'; break;
     case 'node_shrine:0': t.locoUpgrades.power = Math.min(3, t.locoUpgrades.power + 1); ctx.bus.defer('loco:upgraded', { kind: 'power', level: t.locoUpgrades.power }); summary = 'The boiler sings. Power +2.'; break;
     case 'node_shrine:1': for (const c of t.cars) { c.hp = Math.min(c.maxHp, c.hp + 40); c.heat = 0; c.onFire = false; } summary = 'Every coupling gleams; the cars are cool and patched.'; break;
     case 'node_shrine:2': addResource(ctx, 'scrap', -10); addResource(ctx, 'rails', 25); summary = 'The offering is accepted: 25 rails.'; break;

@@ -2,6 +2,8 @@
 import type { PassengerEventOption, SimState } from './types';
 import { CAR_DEFS } from './cars';
 import { RELICS } from './relics';
+import { edgeKey } from './hex';
+import type { EventContext } from './passengerEvents';
 
 export function unmetEventRequirement(s: SimState, option: PassengerEventOption): string | null {
   const r = option.requires;
@@ -13,4 +15,20 @@ export function unmetEventRequirement(s: SimState, option: PassengerEventOption)
   if (r.resource && s.train.resources[r.resource] < (r.amount ?? 1)) return `Requires ${r.amount ?? 1} ${r.resource} (have ${Math.floor(s.train.resources[r.resource])})`;
   if (r.marks && (s.train.marks ?? 0) < r.marks) return `Requires ${r.marks} Void Marks (have ${Math.floor(s.train.marks ?? 0)})`;
   return null;
+}
+
+/** Main line under the locomotive (0 Central, 1 Northern, 2 Southern); null on crossovers and self-laid track. */
+export function currentMainLine(s: SimState): number | null {
+  const a = s.route.path[s.train.routeIndex], b = s.route.path[s.train.routeIndex + 1];
+  if (!a || !b) return null;
+  const line = s.route.railLines?.[edgeKey(...a, ...b)];
+  return line === 0 || line === 1 || line === 2 ? line : null;
+}
+
+/** Weather counts once it has visibly set in, so the copy is never ahead of the sky. */
+export function eventContextHolds(s: SimState, c: EventContext): boolean {
+  if (c.weather && !(c.weather.includes(s.weather.kind) && s.weather.intensity >= 0.5)) return false;
+  if (c.night !== undefined && s.isNight !== c.night) return false;
+  if (c.line !== undefined && currentMainLine(s) !== c.line) return false;
+  return true;
 }

@@ -1,5 +1,5 @@
 /** Passenger event content. Resolution logic lives in sim/simEvents.ts. */
-import type { PassengerEventDef } from './types';
+import type { PassengerEventDef, WeatherKind } from './types';
 
 export const PASSENGER_EVENTS: PassengerEventDef[] = [
   {
@@ -121,11 +121,79 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
   },
 ];
 
+/** Where or when a contextual event is true. Checked by eventContextHolds in eventRequirements.ts. */
+export interface EventContext { weather?: WeatherKind[]; night?: boolean; line?: number }
+export interface ContextEventDef extends PassengerEventDef { context: EventContext }
+
+/**
+ * Scheduled like passenger events, but only join the draw while their context holds.
+ * The run is frozen while a choice is open, so the copy stays true until it is answered.
+ */
+export const CONTEXT_EVENTS: ContextEventDef[] = [
+  // ---- weather
+  {
+    id: 'weather_rain', title: 'Rain on the Coach Roof', negative: false, context: { weather: ['rain', 'storm'] },
+    text: 'Rain has found every seam in the coach roof. The cook wants barrels under the drips. The passengers want a roof.',
+    options: [
+      { label: 'Set out the barrels', desc: '+7 food. The coach stays wet: morale -5.' },
+      { label: 'Patch the roof', desc: '-5 scrap. Morale +9.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Open the hatches and let it in', desc: 'Every car sheds 30 heat. Morale -4.' },
+    ],
+  },
+  {
+    id: 'weather_ashfall', title: 'Ash in the Vents', negative: true, context: { weather: ['ashfall'] },
+    text: 'Ash is falling thick enough to shovel. It has found the coach vents, and the passengers have found the conductor.',
+    options: [
+      { label: 'Plate over the vents', desc: '-5 scrap. Morale +8.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Sift it for clinker', desc: '+8 coal. Everyone gets a shovel: morale -5.' },
+      { label: 'Let it settle on the roofs', desc: 'Costs nothing now. Every car gains 12 heat.' },
+    ],
+  },
+  // ---- night
+  {
+    id: 'night_lamps', title: 'Lamps After Dark', negative: false, context: { night: true },
+    text: 'It is dark out and every coach window is lit. Anyone on the hills can count the passengers.',
+    options: [
+      { label: 'Keep them lit and post a watch', desc: '-12 ammo, mostly at shadows. Morale +8.', requires: { resource: 'ammo', amount: 12 } },
+      { label: 'Work through the night', desc: '-5 scrap. Every car repairs 12 HP.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Douse them and burn the oil', desc: '+7 coal. Morale -4.' },
+    ],
+  },
+  // ---- which main line the train is on
+  {
+    id: 'line_central', title: 'The Platelayer\u2019s Bill', negative: false, context: { line: 0 },
+    text: 'A Central Line platelayer trots beside the engine with a bill for coal. You have not had the coal yet. He is strict about the order.',
+    options: [
+      { label: 'Pay it and take the coal', desc: '-5 scrap, +11 coal.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Settle in spare rails', desc: '-6 rails, +12 scrap.', requires: { resource: 'rails', amount: 6 } },
+      { label: 'Point at the void behind you', desc: 'He withdraws the bill. Morale +2.' },
+    ],
+  },
+  {
+    id: 'line_northern', title: 'The Miners\u2019 Handcar', negative: false, context: { line: 1 },
+    text: 'Northern Line miners have lifted their handcar off the rails to let you by. They have iron, blasting powder and no supper.',
+    options: [
+      { label: 'Trade supper for iron', desc: '-6 food, +12 scrap.', requires: { resource: 'food', amount: 6 } },
+      { label: 'Buy the powder', desc: '-8 scrap, +24 ammo.', requires: { resource: 'scrap', amount: 8 } },
+      { label: 'Sound the whistle and pass', desc: 'They wave. Morale +2.' },
+    ],
+  },
+  {
+    id: 'line_southern', title: 'Milk Churns, Unattended', negative: false, context: { line: 2 },
+    text: 'Full churns stand on a Southern Line loading bank beside a chalked price and a tin for the money. The void is coming. The price has not changed.',
+    options: [
+      { label: 'Pay the chalked price', desc: '-5 scrap, +10 food.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Take them and leave the tin', desc: '+8 food. The passengers saw: morale -7.' },
+      { label: 'Leave them for the next train', desc: 'Morale +2.' },
+    ],
+  },
+];
+
 /** Events triggered by arriving at special nodes (never scheduled randomly). */
 export const NODE_EVENTS: PassengerEventDef[] = [
   {
     id: 'node_shrine', title: 'The Rail Shrine', negative: false,
-    text: 'An old shrine to the line-layers stands by the track. Offerings glitter in the ash. The crew waits for your word.',
+    text: 'An old shrine to the line-layers stands by the track. Two carved figures keep the door, and someone still lights the lamps. The crew waits for your word.',
     options: [
       { label: 'Bless the boiler', desc: 'Locomotive Boiler pressure +1 level (permanent power).' },
       { label: 'Anoint the couplings', desc: 'Every car repairs 40 HP and sheds its heat.' },
@@ -236,5 +304,5 @@ NODE_EVENTS.push(CROSSROADS_EVENT);
 export function eventById(id: string): PassengerEventDef | undefined {
   const n = NODE_EVENTS.find(e => e.id === id);
   if (n) return n;
-  return PASSENGER_EVENTS.find(e => e.id === id);
+  return PASSENGER_EVENTS.find(e => e.id === id) ?? CONTEXT_EVENTS.find(e => e.id === id);
 }
