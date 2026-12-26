@@ -21,7 +21,8 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, 
 const ref = args.ref ?? 'b10ce4d', out = resolve(root, args.out ?? 'src/sim/fixtures');
 const KEEP = ['early-run', 'mid-run', 'paused', 'night-bad-weather', 'event-passenger', 'event-market', 'event-keeper', 'yard-shop', 'field-repair',
   'wagon-notice-passed', 'wagon-fight', 'wagon-fight-late', 'ruin-preparing', 'ruin-player-pending', 'ruin-enemy-turn', 'ruin-awaiting-stage', 'ruin-won-result', 'ruin-relic-choice',
-  'deep-ruin-stage3-enemy-turn', 'track-player-turn', 'track-awaiting-stage', 'track-stage2', 'track-stage2-enemy-turn', 'track-won-result'];
+  'deep-ruin-stage3-enemy-turn', 'track-player-turn', 'track-awaiting-stage', 'track-stage2', 'track-stage2-enemy-turn', 'track-won-result',
+  'brood-fight', 'brood-fight-plates', 'brood-fight-late', 'brood-relic-choice', 'brood-beaten', 'maw-fight', 'maw-fight-pull', 'maw-fight-late', 'maw-relic-choice', 'maw-gate-open'];
 const git = a => execFileSync('git', a, { cwd: root, maxBuffer: 1 << 30 });
 const work = mkdtempSync(join(tmpdir(), 'rail-old-saves-'));
 try {

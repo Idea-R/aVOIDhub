@@ -6,9 +6,13 @@
 import { EventBus } from '../../src/core/events';
 import { createSim } from '../../src/sim/sim';
 import type { SimApi } from '../../src/sim/api';
+import type { CarType } from '../../src/core/types';
+import { CAR_DEFS } from '../../src/core/cars';
 import { decide, type Policy } from '../balance/player';
 
-/** Every map costs about 90 KB packed, so one seed is played by each scripted player instead of using many seeds. */
+/**
+ * Every map costs about 90 KB packed, so one seed is played by each scripted player instead of using many seeds.
+ * The last two bosses need one more map: BOSS_SEED. */
 const seeds = process.argv.slice(2).map(Number);
 const PLAYERS: Array<{ policy: Policy; heed: boolean }> = [{ policy: 'ordinary', heed: false }, { policy: 'ordinary', heed: true }, { policy: 'slow', heed: false }, { policy: 'careless', heed: false }];
 const runs = seeds.flatMap(seed => PLAYERS.map(p => ({ seed, ...p })));
@@ -124,6 +128,72 @@ function barricade({ seed, policy, heed }: Run): boolean {
   return false;
 }
 
+/** The players above never beat the Brood Mother. This one can: it buys cannons, power, coils and loco upgrades. Real UI commands only. */
+function armed(sim: SimApi): void {
+  const s = sim.state, t = s.train;
+  if (s.phase === 'relic') {
+    const offer = s.pendingRelicChoice!.options, best = ['iron_couplings', 'tinkers_kit', 'grease_tin', 'ember_gloves', 'ledger', 'coal_heart', 'salvage_hooks'].find(r => offer.includes(r));
+    sim.chooseRelic(best ? offer.indexOf(best) : 0);
+    return;
+  }
+  if (s.phase === 'expedition' && s.expedition!.pending && !s.expedition!.outcome) { sim.expeditionResolve('perfect'); return; }
+  if (s.phase === 'shop') {
+    sim.repairAll();
+    const count = (type: CarType) => t.cars.filter(c => c.type === type).length;
+    const buy = (type: CarType) => t.cars.length < 10 && t.resources.scrap >= CAR_DEFS[type].cost + 5 && sim.buyCar(type);
+    for (let n = 0; n < 10; n++) {
+      const spare = t.totalPowerGen - t.cars.reduce((sum, c) => sum + CAR_DEFS[c.type].powerUse, 0), up = t.locoUpgrades;
+      const done = !count('cannon') ? buy('cannon')
+        : spare < 2 && count('boiler') + count('reactor') < 4 ? (s.region >= 2 && buy('reactor')) || buy('boiler')
+        : count('cannon') < 4 ? buy('cannon')
+        : s.region >= 2 && count('tesla') < 2 ? buy('tesla')
+        : !count('radiator') ? buy('radiator')
+        : up.frame < 3 ? sim.upgradeLoco('frame') : up.speed < 3 ? sim.upgradeLoco('speed') : up.power < 3 && sim.upgradeLoco('power');
+      if (!done) break;
+    }
+  }
+  decide(sim, 'ordinary', !s.boss.active);
+}
+
+/** A seed on which that player beats the Brood Mother and reaches the Void Maw; few do. */
+const BOSS_SEED = 51;
+type State = SimApi['state'];
+const fighting = (s: State, type: string, phase: number) => s.phase === 'running' && s.boss.type === type && s.enemies.find(e => e.id === s.boss.enemyId)?.phase === phase;
+const BOSS_MOMENTS: Record<string, (s: State) => boolean> = {
+  'brood-fight': s => fighting(s, 'boss_brood', 0) && s.boss.timer > 9 && s.enemies.some(e => e.type === 'hound'),
+  'brood-fight-plates': s => fighting(s, 'boss_brood', 1),
+  'brood-fight-late': s => fighting(s, 'boss_brood', 2),
+  'brood-relic-choice': s => s.phase === 'relic' && s.pendingRelicChoice?.source === 'elite' && (s.stats.kills.boss_brood ?? 0) > 0,
+  'brood-beaten': s => s.phase === 'running' && s.boss.defeated.includes('boss_brood'),
+  'maw-fight': s => fighting(s, 'boss_maw', 0) && s.projectiles.some(p => p.kind === 'bolt'),
+};
+const MAW_MOMENTS: Record<string, (s: State) => boolean> = {
+  'maw-fight-pull': s => fighting(s, 'boss_maw', 1),
+  'maw-fight-late': s => fighting(s, 'boss_maw', 2),
+  'maw-relic-choice': s => s.phase === 'relic' && s.boss.gateOpen,
+  'maw-gate-open': s => s.phase === 'running' && s.boss.gateOpen,
+};
+
+function playBosses(sim: SimApi, moments: typeof BOSS_MOMENTS, note: string, tick: () => void = () => {}): void {
+  for (let i = 0; i < 40000 && !['defeat', 'victory'].includes(sim.state.phase) && Object.keys(moments).some(k => !saves[k]); i++) {
+    for (const [name, when] of Object.entries(moments)) if (!saves[name] && when(sim.state)) keep(name, sim, note);
+    if (i % 10 === 0) { tick(); armed(sim); }
+    sim.update(.05);
+  }
+}
+
+/** The played train reaches the Maw but cannot hurt it, so the later saves swap in the debug test train just before it. */
+function bosses(): void {
+  const sim = createSim(BOSS_SEED, new EventBus());
+  let nearGate = '';
+  playBosses(sim, BOSS_MOMENTS, 'played', () => { if (!nearGate && sim.state.phase === 'running' && col(sim) >= 156) nearGate = sim.serialize(); });
+  if (!nearGate) return;
+  const refit = createSim(BOSS_SEED, new EventBus());
+  refit.restore(nearGate);
+  refit.debug.godTrain();
+  playBosses(refit, MAW_MOMENTS, 'the played run with its train replaced by the debug test train at column 156, just before the Maw; the fight is played');
+}
+
 /** b10ce4d itself can crash when a car burns up (fixed since); that run ends there and the next one goes on. */
 const survives = (f: () => boolean) => { try { return f(); } catch (e) { crashes.push(String(e)); return false; } };
 const crashes: string[] = [];
@@ -131,5 +201,6 @@ for (const run of runs) if (Object.keys(MOMENTS).some(k => !saves[k])) survives(
 runs.some(run => survives(() => explore(run, 0, 'ruin')));
 runs.some(run => survives(() => explore(run, 2, 'deep-ruin')));
 runs.some(run => survives(() => barricade(run)));
+survives(() => { bosses(); return true; });
 { const sim = createSim(seeds[0], new EventBus()); for (let i = 0; i < 200; i++) sim.update(.05); sim.debug.forceVictory(); keep('victory', sim, 'debug victory; the game itself never stores this'); }
-process.stdout.write(JSON.stringify({ saves, how, crashes, missing: Object.keys(MOMENTS).concat('ruin-won-result', 'deep-ruin-won-result', 'track-won-result').filter(k => !saves[k]) }));
+process.stdout.write(JSON.stringify({ saves, how, crashes, missing: Object.keys({ ...MOMENTS, ...BOSS_MOMENTS, ...MAW_MOMENTS }).concat('ruin-won-result', 'deep-ruin-won-result', 'track-won-result').filter(k => !saves[k]) }));
