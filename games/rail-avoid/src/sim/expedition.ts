@@ -8,6 +8,7 @@ import type {
 } from '../core/types';
 import type { SimContext } from './api';
 import { EXPEDITION, VOID } from '../core/config';
+import { Rng, hashSeed } from '../core/rng';
 import { addResource, log, nextId } from './helpers';
 import { addMarks, offerRelics } from './loot';
 import { addCrew } from './train';
@@ -20,8 +21,8 @@ export { expeditionTargetWeight } from '../core/expeditionRules';
 export const EXPEDITION_FOES: Record<string, { name: string; hp: number; atk: number; speed: number; desc: string; range: 'melee' | 'ranged' }> = {
   thug: { name: 'Rail Thug', hp: 26, atk: 6, speed: 1, range: 'melee', desc: 'Melee · hunts the front. Guard when the rail-club rises.' },
   hound: { name: 'Void Hound', hp: 18, atk: 4, speed: 2, range: 'melee', desc: 'Melee · bites twice. Fast, fragile, front-hunting.' },
-  shade: { name: 'Void Shade', hp: 34, atk: 8, speed: 1, range: 'ranged', desc: 'Ranged · one heavy blow. Favours the rear line.' },
-  brute: { name: 'Scrap Brute', hp: 48, atk: 10, speed: 1, range: 'melee', desc: 'Melee · heavy strike, high health. Favours the front.' },
+  shade: { name: 'Void Shade', hp: 28, atk: 4, speed: 2, range: 'ranged', desc: 'Ranged · two light blows. Favours the rear; one brace stops only one.' },
+  brute: { name: 'Scrap Brute', hp: 48, atk: 13, speed: 1, range: 'melee', desc: 'Melee · one crushing blow. Favours the front; brace or stun it.' },
   fusilier: { name: 'Ash Cult Fusilier', hp: 28, atk: 7, speed: 1, range: 'ranged', desc: 'Ranged · sights down the rear line. Fragile under pressure.' },
   crawler: { name: 'Rail-Maw Crawler', hp: 22, atk: 5, speed: 2, range: 'melee', desc: 'Melee · attacks twice and tears into the front line.' },
   wraith: { name: 'Lantern Wraith', hp: 30, atk: 9, speed: 1, range: 'ranged', desc: 'Ranged · its signal beam seeks the rear line.' },
@@ -44,22 +45,31 @@ export const SPECIALS: Record<CrewSpecialty, { name: string; desc: string }> = {
 /** Even an immediate withdrawal spends one round travelling out and back. */
 export function expeditionVoidCost(rounds: number): number { return EXPEDITION.voidSecondsPerRound * Math.max(1, rounds); }
 
-/** Pure roster contract used by deterministic tests and future ADS encounter previews. */
-export function expeditionStageRoster(region: number, stage: number): string[] {
-  const rosters: string[][][] = [
-    [['thug'], ['hound', 'crawler']],
-    [['thug', 'crawler'], ['fusilier', 'thug']],
-    [['crawler', 'hound'], ['wraith', 'fusilier'], ['sentinel', 'thug']],
-    [['fusilier', 'hound'], ['wraith', 'crawler'], ['sentinel', 'wraith']],
-  ];
-  const byRegion = rosters[Math.max(0, Math.min(rosters.length - 1, region))];
-  return [...byRegion[Math.max(0, Math.min(byRegion.length - 1, stage - 1))]];
+/** Region -> stage -> alternatives of similar threat. The first is the standard roster. */
+const STAGE_ROSTERS: string[][][][] = [
+  [[['thug']], [['hound', 'crawler']]],
+  [[['thug', 'crawler'], ['brute']], [['fusilier', 'thug']]],
+  [[['crawler', 'hound']], [['wraith', 'fusilier'], ['shade', 'fusilier']], [['sentinel', 'thug'], ['brute', 'fusilier']]],
+  [[['fusilier', 'hound'], ['shade', 'hound']], [['wraith', 'crawler'], ['shade', 'crawler']], [['sentinel', 'wraith'], ['brute', 'wraith']]],
+];
+
+/**
+ * Pure roster contract used by deterministic tests and future ADS encounter previews.
+ * With an encounter, picks a variant from a hash of run seed and site, so it never
+ * draws from a run RNG stream and a retry meets the same foes. Without one, returns the standard roster.
+ */
+export function expeditionStageRoster(region: number, stage: number, encounter?: { seed: number; siteId: string }): string[] {
+  const r = Math.max(0, Math.min(STAGE_ROSTERS.length - 1, region));
+  const st = Math.max(0, Math.min(STAGE_ROSTERS[r].length - 1, stage - 1));
+  const variants = STAGE_ROSTERS[r][st];
+  if (!encounter) return [...variants[0]];
+  return [...new Rng(hashSeed(`${encounter.seed}|${encounter.siteId}|${r}|${st}`)).pick(variants)];
 }
 
-function makeStageFoes(ctx: SimContext, stage: number, trackAttempt = false): ExpeditionFoe[] {
+function makeStageFoes(ctx: SimContext, stage: number, siteId: string, trackAttempt = false): ExpeditionFoe[] {
   const region = trackAttempt ? 0 : ctx.state.region;
   const scale = 1 + region * 0.16 + (stage - 1) * 0.07;
-  return expeditionStageRoster(region, stage).map(key => {
+  return expeditionStageRoster(region, stage, { seed: ctx.state.seed, siteId }).map(key => {
     const f = EXPEDITION_FOES[key];
     const hp = Math.round(f.hp * scale);
     return { id: nextId(ctx.state, 'foe'), kind: key, name: f.name, hp, maxHp: hp, atk: Math.round(f.atk * scale), speed: f.speed, stunned: 0, desc: f.desc, range: f.range };
@@ -86,7 +96,7 @@ export function startExpedition(ctx: SimContext, crewIds: string[], siteId: stri
     id: c.id, name: c.name, specialty: c.specialty, hp: c.hp, maxHp: 100,
     guard: 0, down: false, position: POSITIONS[i] ?? 'rear',
   }));
-  const foes = makeStageFoes(ctx, 1, isTrack);
+  const foes = makeStageFoes(ctx, 1, siteId, isTrack);
   state.expedition = {
     ...(trackAttempt ? { trackAttempt } : {}),
     siteId, returnEvent, round: 1, rounds: 0, stage: 1, stageCount, stageKey: STAGE_KEYS[0], awaitingAdvance: false,
@@ -166,7 +176,7 @@ export function advanceExpedition(ctx: SimContext, continueDeeper: boolean): boo
   x.stage++;
   x.stageKey = STAGE_KEYS[Math.min(STAGE_KEYS.length - 1, x.stage - 1)];
   x.round = 1;
-  x.foes = makeStageFoes(ctx, x.stage, !!x.trackAttempt);
+  x.foes = makeStageFoes(ctx, x.stage, x.siteId, !!x.trackAttempt);
   x.activeFoe = 0;
   x.activeActor = nextActor(x, -1);
   x.awaitingAdvance = false;
