@@ -91,7 +91,7 @@ export function updateBosses(ctx: SimContext): void {
   if (col >= WAGON_NOTICE_COL && col < WAGON_TRIGGER_COL && b.timer !== WAGON_NOTICE_GIVEN && b.defeated.indexOf('boss_wagon') < 0) {
     b.timer = WAGON_NOTICE_GIVEN;
     const text = 'The Iron Wagon hunts the line ahead. Repair the locomotive and bring a cannon.';
-    ctx.bus.defer('ui:notify', { text, kind: 'warn' });
+    ctx.bus.defer('ui:notify', { text, kind: 'warn', id: 'iron_wagon' });
     log(state, text, 'warn');
   }
   const want = triggerFor(col);
