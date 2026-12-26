@@ -22,7 +22,7 @@ export interface EventModal { el: HTMLElement; show(defId?: string): void; updat
 function sceneFor(defId: string): { src: string; alt: string } | null {
   if (defId === 'node_site' || defId === 'mystery_away') return { src: ruinApproach, alt: 'The train waits beside an ancient ruin entrance.' };
   if (defId === 'mystery_ambush' || defId === 'track_ambush') return { src: falseSignal, alt: 'Raiders spring a barricade around a false railway signal.' };
-  if (defId === 'mystery_survivor') return { src: rainboundSurvivor, alt: 'A lone rail gunner waits beside a wrecked handcar in the rain.' };
+  if (defId === 'mystery_survivor') return { src: rainboundSurvivor, alt: 'A lone rail gunner waits with a lantern beside a wrecked handcar.' };
   if (defId === 'mystery_weapon') return { src: abandonedGunCar, alt: 'A damaged gun car waits on an overgrown siding.' };
   if (defId === 'mystery_dock') return { src: watersideRailDock, alt: 'A lantern-lit rail dock and fishing settlement beside dark water.' };
   if (defId === 'mystery_cache') return { src: lanternCamp, alt: 'A lantern-lit camp beside the railway.' };

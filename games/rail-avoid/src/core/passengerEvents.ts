@@ -6,7 +6,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     id: 'stowaway', title: 'Stowaway', negative: false,
     text: 'A stowaway is found hiding among the coal. She says she was a rail surveyor before the void came.',
     options: [
-      { label: 'Welcome her aboard', desc: 'Gain a Surveyor crew member. -4 food.' },
+      { label: 'Welcome her aboard', desc: 'Gain a Surveyor crew member. -4 food.', requires: { resource: 'food', amount: 4 } },
       { label: 'Put her to work shovelling', desc: '+6 coal now. She leaves at the next stop.' },
       { label: 'Leave her at the next stop', desc: 'Nothing happens. Morale -5.' },
     ],
@@ -16,17 +16,17 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'Three passengers have a fever. Others are muttering about quarantine.',
     options: [
       { label: 'Treat them', desc: 'Requires a Medical Car. Passengers recover; morale +10.', requires: { car: 'medical' } },
-      { label: 'Ration medicine', desc: '-6 food. One passenger may not make it.' },
-      { label: 'Isolate them in the last car', desc: 'Lose 3 passengers. Morale -10.' },
+      { label: 'Ration medicine', desc: '-6 food. One passenger may not make it.', requires: { resource: 'food', amount: 6 } },
+      { label: 'Isolate them in the last car', desc: 'Lose up to 3 passengers. Morale -10.' },
     ],
   },
   {
     id: 'hungry', title: 'Empty Bowls', negative: true,
     text: 'Passengers are demanding a proper meal. A few are eyeing the cargo hold.',
     options: [
-      { label: 'Open the stores', desc: '-8 food. Morale +12.' },
+      { label: 'Open the stores', desc: '-8 food. Morale +12.', requires: { resource: 'food', amount: 8 } },
       { label: 'Hold the line', desc: 'Morale -15. Riot risk if morale is low.' },
-      { label: 'Promise the next farm', desc: 'Morale -5 now, +10 when you reach a farm.' },
+      { label: 'Promise the next farm', desc: 'Morale -5. No food is handed out.' },
     ],
   },
   {
@@ -42,7 +42,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A child shows you a crayon map of an old spur line her father used to drive.',
     options: [
       { label: 'Follow the drawing', desc: '+8 rails from a hidden cache.' },
-      { label: 'Trade her sweets for it', desc: '-2 food, +12 rails.' },
+      { label: 'Trade her sweets for it', desc: '-2 food, +12 rails.', requires: { resource: 'food', amount: 2 } },
     ],
   },
   {
@@ -50,8 +50,8 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A group of passengers wants to turn back toward the void to find family. They are armed.',
     options: [
       { label: 'Talk them down', desc: 'Requires a Sleeper Coach. Morale +8.', requires: { car: 'sleeper' } },
-      { label: 'Bribe them with scrap', desc: '-12 scrap. Morale +4.' },
-      { label: 'Put them off the train', desc: 'Lose 4 passengers. Morale -8.' },
+      { label: 'Bribe them with scrap', desc: '-12 scrap. Morale +4.', requires: { resource: 'scrap', amount: 12 } },
+      { label: 'Put them off the train', desc: 'Lose up to 4 passengers. Morale -8.' },
     ],
   },
   {
@@ -66,7 +66,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     id: 'engineer', title: 'Broken Gauge', negative: false,
     text: 'A passenger who worked the yards notices the boiler gauge is lying. She could recalibrate it.',
     options: [
-      { label: 'Let her at it', desc: 'Gain an Engineer crew member. -3 scrap.' },
+      { label: 'Let her at it', desc: 'Gain an Engineer crew member. -3 scrap.', requires: { resource: 'scrap', amount: 3 } },
       { label: 'Not now', desc: 'Nothing happens.' },
     ],
   },
@@ -74,7 +74,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     id: 'birthday', title: 'A Small Celebration', negative: false,
     text: "It's someone's birthday. The coach wants to sing.",
     options: [
-      { label: 'Share some food', desc: '-3 food. Morale +12.' },
+      { label: 'Share some food', desc: '-3 food. Morale +12.', requires: { resource: 'food', amount: 3 } },
       { label: 'Quietly', desc: 'Morale +4.' },
     ],
   },
@@ -91,7 +91,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A field nurse among the refugees is quietly treating the wounded. She asks for a proper post.',
     options: [
       { label: 'Give her a post', desc: 'Gain a Medic crew member.' },
-      { label: 'Give her supplies instead', desc: '-4 food. Morale +6.' },
+      { label: 'Give her supplies instead', desc: '-4 food. Morale +6.', requires: { resource: 'food', amount: 4 } },
     ],
   },
   {
@@ -99,7 +99,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A former militiaman admits he smuggled crates of ammunition aboard.',
     options: [
       { label: 'Confiscate it', desc: '+24 ammo. Morale -3.' },
-      { label: 'Buy it from him', desc: '-6 scrap, +30 ammo.' },
+      { label: 'Buy it from him', desc: '-6 scrap, +30 ammo.', requires: { resource: 'scrap', amount: 6 } },
     ],
   },
   {
@@ -116,7 +116,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     options: [
       { label: 'Let the medics talk to them', desc: 'Requires a Medical Car. Morale +5.', requires: { car: 'medical' } },
       { label: 'Lock the doors at night', desc: 'Morale -6. No one leaves.' },
-      { label: 'Let them go', desc: 'Lose 5 passengers. Morale +2 among the rest.' },
+      { label: 'Let them go', desc: 'Lose up to 5 passengers. Morale +2 among the rest.' },
     ],
   },
 ];
@@ -264,8 +264,9 @@ export const MYSTERY_EVENTS: PassengerEventDef[] = [
     ],
   },
   {
-    id: 'mystery_survivor', title: 'One Lantern in the Rain', negative: false,
-    text: 'A lone rail gunner waits beside a ruined handcar, keeping a hooded lantern dry beneath her coat.',
+    id: 'mystery_survivor', title: 'One Lantern on the Line', negative: false,
+    // Reached at a stop in any weather, so neither the title nor the text may claim one.
+    text: 'A lone rail gunner waits beside a stranded handcar with a lit lantern in her hand. Cases of ammunition are stacked at her feet.',
     options: [
       { label: 'Make room for her', desc: '-4 food. Nils the Gunner joins your crew.', requires: { resource: 'food', amount: 4 } },
       { label: 'Trade for her ammunition', desc: '-5 food, +24 ammunition.', requires: { resource: 'food', amount: 5 } },
