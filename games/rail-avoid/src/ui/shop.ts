@@ -8,6 +8,7 @@ import { repairCost } from './inspector';
 import { gsap, D, isReduced } from './motion';
 import { levelOf, levelPips, levelEffect, hasUpgrades, hasLocoUpgrades, carUpgradeCost, locoUpgradeCost, locoLevel, upgradeApi, LOCO_TRACKS, MAX_LEVEL, ROMAN } from './levels';
 import { carArtFor } from './carArt';
+import { confirmTrainChange, withTrainPreview } from './hovercards';
 
 export interface Shop { el: HTMLElement; update(s: SimState, force?: boolean): void; reset(): void }
 
@@ -128,10 +129,12 @@ export function createShop(ui: UiShared): Shop {
       if (i > 0) {
         const l = btn('◀', () => { const ok = !!sim && sim.moveCar(i, i - 1); ui.audio().ui(ok ? 'click' : 'error'); sig = ''; }, { class: 'rv-small rv-icon', aria: `Move ${def.name} forward` });
         l.disabled = i <= 1;
+        withTrainPreview(ui, l, `Move ${def.name} forward`, () => ({ kind: 'move', from: i, to: i - 1 }));
         const r = btn('▶', () => { const ok = !!sim && sim.moveCar(i, i + 1); ui.audio().ui(ok ? 'click' : 'error'); sig = ''; }, { class: 'rv-small rv-icon', aria: `Move ${def.name} backward` });
         r.disabled = i >= t.cars.length - 1;
+        withTrainPreview(ui, r, `Move ${def.name} backward`, () => ({ kind: 'move', from: i, to: i + 1 }));
         const sell = btn('Sell', async () => {
-          if (await ui.confirm({ title: 'Sell car', text: `Sell the ${def.name}?`, yes: 'Sell', danger: true })) {
+          if (await confirmTrainChange(ui, { title: 'Sell car', text: `Sell the ${def.name}?`, yes: 'Sell', danger: true }, () => ({ kind: 'sell', index: i }))) {
             const ok = !!sim && sim.sellCar(i); ui.audio().ui(ok ? 'confirm' : 'error'); sig = '';
           }
         }, { class: 'rv-small', aria: `Sell ${def.name}` });
@@ -160,6 +163,7 @@ export function createShop(ui: UiShared): Shop {
           sig = '';
         }, { class: 'rv-small rv-upgrade' + (maxed ? '' : ' rv-primary'), aria: maxed ? `${def.name} is at maximum level` : `Upgrade ${def.name} to level ${lvl + 1} for ${uc} scrap`, title: levelEffect(car.type) });
         up.disabled = maxed || scrap < uc;
+        withTrainPreview(ui, up, `Upgrade ${def.name}`, () => ({ kind: 'upgrade', index: i }));
         chip.appendChild(up);
       }
       // The yard card is already the car editor. Selecting it may highlight the model,
@@ -184,6 +188,7 @@ export function createShop(ui: UiShared): Shop {
           sig = '';
         }, { class: 'rv-small' + (maxed ? '' : ' rv-primary'), aria: maxed ? `${tr.name} is at maximum level` : `Buy ${tr.name} level ${lvl + 1} for ${cost} scrap`, title: tr.per });
         buy.disabled = maxed || scrap < cost;
+        withTrainPreview(ui, buy, `Upgrade ${tr.name}`, () => ({ kind: 'loco', track: tr.kind }));
         tracks.appendChild(el('div', { class: 'rv-loco-track', title: tr.per },
           el('span', { class: 'rv-lt-ico', 'aria-hidden': 'true', text: tr.icon }),
           el('span', { class: 'rv-lt-name' }, el('b', { text: tr.name }), el('span', { class: 'rv-lt-per', text: tr.per })),
@@ -219,6 +224,7 @@ export function createShop(ui: UiShared): Shop {
           sig = '';
         }, { class: 'rv-small rv-primary', aria: `Buy ${def.name} for ${def.cost} scrap` });
         buy.disabled = poor || full;
+        withTrainPreview(ui, buy, `Buy ${def.name}`, () => ({ kind: 'buy', type: def.type }));
         list.appendChild(el('div', { class: 'rv-shop-item', style: `--accent:${hexColor(def.color)}` },
           el('div', { class: 'rv-si-name' }, el('span', { class: 'rv-si-short', text: def.short }), def.name),
           el('div', { class: 'rv-row' }, el('span', { class: 'rv-si-cost' + (poor ? ' rv-poor' : ''), text: `${def.cost} scrap` }), buy),

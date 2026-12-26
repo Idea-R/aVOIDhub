@@ -1,0 +1,19 @@
+/* What a train change will do: the card beside its button, and the same list inside the confirm dialog. */
+#ui .rv-train-preview {
+  position: fixed; z-index: 60; pointer-events: none;
+  width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 5px;
+  background: #0b0f1c; border-color: var(--gold); box-shadow: 0 8px 26px rgba(0, 0, 0, .6);
+}
+#ui .rv-tp-title { flex: 0 0 auto; color: var(--gold); font-size: max(12px, calc(12 * var(--u))); line-height: 1.25; }
+#ui .rv-tp-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; overflow: hidden; }
+#ui .rv-tp-list li { padding-left: 8px; border-left: 3px solid var(--fg3); color: var(--fg); font-size: max(12px, calc(12 * var(--u))); line-height: 1.3; }
+#ui .rv-tp-list .rv-tp-bad { border-color: var(--danger); color: var(--danger); }
+#ui .rv-tp-list .rv-tp-warn { border-color: var(--gold); }
+#ui .rv-tp-list .rv-tp-good { border-color: var(--good); }
+#ui .rv-tp-confirm { flex: 0 0 auto; color: var(--fg2); font-size: max(11px, calc(11 * var(--u))); }
+#ui .rv-btn.rv-tp-armed { outline: 2px solid var(--gold); outline-offset: 1px; }
+#ui .rv-tp-slot { display: grid; gap: 5px; }
+#ui .rv-tp-slot .rv-tp-list { max-height: 38dvh; overflow: auto; }
+/* Side panels have a z-index and the dialog had none, so on a phone the yard covered its own "Sell" question. */
+#ui > .rv-overlay[aria-label="Confirm"] { z-index: 50; }
