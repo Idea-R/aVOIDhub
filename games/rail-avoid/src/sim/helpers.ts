@@ -149,9 +149,10 @@ export function destroyCar(ctx: SimContext, idx: number, source: string): void {
   }
   // reactor explosion damages neighbours
   if (explode) {
-    for (const n of [idx - 1, idx + 1]) {
-      if (t.cars[n] && t.cars[n].hp > 0) {
-        t.cars[n].heat = Math.min(120, t.cars[n].heat + 40);
+    for (const near of [t.cars[idx - 1], t.cars[idx + 1]]) {
+      const n = near ? t.cars.indexOf(near) : -1;
+      if (n >= 0 && near.hp > 0) {
+        near.heat = Math.min(120, near.heat + 40);
         damageCar(ctx, n, 60, 'fire');
       }
     }
@@ -159,6 +160,9 @@ export function destroyCar(ctx: SimContext, idx: number, source: string): void {
     ctx.bus.defer('ui:shake', { power: 1 });
   }
   if (state.phase === 'defeat') return;
+  // the blast may have removed cars ahead, or sheared this one off with the rest of the train
+  idx = t.cars.indexOf(car);
+  if (idx < 0) return;
   // split: everything behind is lost
   const lostCount = t.cars.length - idx - 1;
   if (TRAIN.splitOnDestroy && state.region >= TRAIN.splitProtectionRegions && lostCount > 0 && !(t.relics ?? []).includes('iron_couplings')) {

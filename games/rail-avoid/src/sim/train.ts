@@ -185,21 +185,26 @@ export function propagate(ctx: SimContext): void {
     const flow = (t.cars[i].heat - t.cars[i + 1].heat) * TRAIN.heatDiffusion;
     heatIn[i] -= flow; heatIn[i + 1] += flow;
   }
+  // Fire and heat can remove cars from t.cars mid-pass, so walk the train as it was when the
+  // per-car arrays above were built, and look up each car's current index for damage and events.
+  const cars = [...t.cars];
   for (let i = 0; i < n; i++) {
-    const car = t.cars[i];
+    const car = cars[i];
+    const at = t.cars.indexOf(car);
+    if (at < 0) continue;
     const before = car.heat;
     car.heat = Math.max(0, Math.min(120, car.heat + heatIn[i] * dt));
-    car.derived.heatFlowIn = i + 1 < n ? (t.cars[i + 1].heat - car.heat) * TRAIN.heatDiffusion : 0;
+    car.derived.heatFlowIn = i + 1 < n ? (cars[i + 1].heat - car.heat) * TRAIN.heatDiffusion : 0;
     car.derived.powerRatio = ratio[i];
     car.derived.hasAmmoSupply = t.resources.ammo >= (defs[i].weapon?.ammoPerShot ?? 0);
     car.derived.activity = Math.max(0, car.derived.activity - 2 * dt);
     if (car.disabled) { car.disabledFor -= dt; if (car.disabledFor <= 0) { car.disabled = false; car.disabledFor = 0; } }
-    if (car.heat >= TRAIN.heatFireAt && !car.onFire) { car.onFire = true; ctx.bus.defer('car:fire', { carIndex: i, on: true }); ctx.bus.defer('car:overheat', { carIndex: i }); log(state, `${defs[i].name} is on fire!`, 'bad'); }
-    if (car.onFire && car.heat < 60) { car.onFire = false; ctx.bus.defer('car:fire', { carIndex: i, on: false }); }
+    if (car.heat >= TRAIN.heatFireAt && !car.onFire) { car.onFire = true; ctx.bus.defer('car:fire', { carIndex: at, on: true }); ctx.bus.defer('car:overheat', { carIndex: at }); log(state, `${defs[i].name} is on fire!`, 'bad'); }
+    if (car.onFire && car.heat < 60) { car.onFire = false; ctx.bus.defer('car:fire', { carIndex: at, on: false }); }
     const emberMul = (t.relics ?? []).includes('ember_gloves') ? 0.5 : 1;
-    if (car.onFire) damageCar(ctx, i, TRAIN.fireDamage * dt * emberMul, 'fire');
-    else if (car.heat >= TRAIN.heatDamageAt) damageCar(ctx, i, TRAIN.heatDamage * dt * emberMul, 'heat');
-    if (before < TRAIN.heatDamageAt && car.heat >= TRAIN.heatDamageAt && !car.onFire) ctx.bus.defer('car:overheat', { carIndex: i });
+    if (car.onFire) damageCar(ctx, at, TRAIN.fireDamage * dt * emberMul, 'fire');
+    else if (car.heat >= TRAIN.heatDamageAt) damageCar(ctx, at, TRAIN.heatDamage * dt * emberMul, 'heat');
+    if (before < TRAIN.heatDamageAt && car.heat >= TRAIN.heatDamageAt && !car.onFire) ctx.bus.defer('car:overheat', { carIndex: at });
     if (state.phase === 'defeat') return;
   }
 }
