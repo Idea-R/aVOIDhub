@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Unaffordable event choices say why. Relic cards and the Menu button are never clipped; warnings wait until they can be seen.
- *   node verify/polish-check.mjs [--url=http://localhost:5178/RAILaVOID] [--out=verify/screenshots/polish] [--only=events|detach|relics|menu|notices]
+ *   node verify/polish-check.mjs [--url=http://localhost:5178/RAILaVOID] [--out=verify/screenshots/polish] [--only=events|detach|relics|menu|notices|banner] [--size=390x844]
+ * --size runs only that viewport of each section, so the slow sections can be run in parts.
  */
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -10,7 +11,9 @@ import path from 'node:path';
 const opt = (name, def) => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? def;
 const base = opt('url', 'http://localhost:5178/RAILaVOID').replace(/\/$/, '');
 const out = path.resolve(opt('out', 'verify/screenshots/polish'));
-const only = opt('only', '');
+const only = opt('only', ''), onlySize = opt('size', '');
+let ran = 0;
+const sizes = list => { const l = list.filter(s => !onlySize || s.join('x') === onlySize); ran += l.length; return l; };
 fs.mkdirSync(out, { recursive: true });
 const failures = [], errors = [], results = [];
 const need = (ok, message) => { if (!ok) failures.push(message); };
@@ -31,10 +34,12 @@ async function open([width, height], { touch = true, dev = false } = {}) {
   return { context, page };
 }
 
+const SIX = [[390, 844], [320, 568], [844, 390], [768, 1024], [1024, 768], [1440, 900]];
+
 // ---------- relic cards ----------
 const RELICS = ['coal_heart', 'grease_tin', 'void_compass', 'lucky_spike', 'salvage_hooks', 'cargo_nets', 'ledger', 'old_timetable', 'signal_lantern', 'hound_whistle', 'sappers_manual', 'ember_gloves', 'militia_banner', 'tinkers_kit', 'bounty_board', 'conductors_watch', 'iron_couplings', 'ashfall_cloak'];
 async function relics() {
-  for (const size of [[390, 844], [320, 568], [844, 390], [768, 1024], [1024, 768], [1440, 900]]) {
+  for (const size of sizes(SIX)) {
     const { context, page } = await open(size);
     for (const large of [false, true]) {
       let clipped = 0;
@@ -84,7 +89,7 @@ async function relics() {
 
 // ---------- the command buttons ----------
 async function menu() {
-  for (const size of [[1024, 768], [1180, 820], [910, 700], [800, 600], [390, 844], [360, 740]]) for (const dev of [false, true]) {
+  for (const size of sizes([[1024, 768], [1180, 820], [910, 700], [800, 600], [390, 844], [360, 740]])) for (const dev of [false, true]) {
     const { context, page } = await open(size, { dev });
     for (const large of [false, true]) for (const uiScale of [.75, 1.25]) {
       if (dev && size[0] < 600) continue; // the extra developer speed is not a phone feature
@@ -115,7 +120,7 @@ async function menu() {
 // ---------- event choices ----------
 const PRICED = { stowaway: [0, '4 food'], sickness: [1, '6 food'], hungry: [0, '8 food'], childs_map: [1, '2 food'], mutiny: [1, '12 scrap'], engineer: [0, '3 scrap'], birthday: [0, '3 food'], medic_offer: [1, '4 food'], ammo_cache: [1, '6 scrap'] };
 async function events() {
-  for (const size of [[390, 844], [1280, 720]]) {
+  for (const size of sizes([[390, 844], [1280, 720]])) {
     const { context, page } = await open(size, { touch: size[0] < 600 });
     for (const [id, [index, price]] of [...Object.entries(PRICED), ['mystery_survivor', [0, '4 food']]]) {
       const at = `${id} ${size.join('x')}`;
@@ -140,6 +145,7 @@ async function events() {
 
 // ---------- detaching with D ----------
 async function detach() {
+  if (!sizes([[1280, 720]]).length) return;
   const { context, page } = await open([1280, 720], { touch: false });
   await stage(page, false);
   // a boiler at the back, so losing the last car matters
@@ -225,7 +231,7 @@ const COVERS = {
   modal: { open: page => page.evaluate(() => window.__RAIL.triggerEvent('birthday')), shown: () => !document.querySelector('.rv-event').closest('[hidden]'), close: page => page.evaluate(() => window.__RAIL.sim.chooseEventOption(1)) },
 };
 async function notices() {
-  for (const size of [[390, 844], [1024, 768], [1440, 900]]) {
+  for (const size of sizes([[390, 844], [1024, 768], [1440, 900]])) {
     const { context, page } = await open(size, { touch: size[0] < 1200 });
     for (const [name, cover] of Object.entries(COVERS)) {
       const at = `notice behind ${name} ${size.join('x')}`;
@@ -285,13 +291,136 @@ async function notices() {
   }
 }
 
+// ---------- event results and other banners ----------
+/** Follow the banner frame by frame: how long its whole text can be read, and what lies under it. */
+const track = page => page.evaluate(() => {
+  const T = window.__banner = { ms: 0, last: 0, wasWhole: false, over: {}, clipped: 0, text: '', box: null };
+  const inter = (a, b) => [Math.min(a.right, b.right) - Math.max(a.left, b.left), Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)];
+  const shown = n => n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const tick = now => {
+    if (window.__banner !== T) return;
+    const dt = now - (T.last || now); T.last = now;
+    let whole = false;
+    const card = document.querySelector('#ui .rv-announce');
+    if (card && shown(card)) {
+      const c = card.getBoundingClientRect(), range = document.createRange();
+      const lines = ['.rv-ann-title', '.rv-ann-body'].flatMap(q => { range.selectNodeContents(card.querySelector(q)); return [...range.getClientRects()]; });
+      // drawn inside the card and the screen, with nothing on top
+      whole = lines.every(r => r.left >= Math.max(c.left, 0) && r.right <= Math.min(c.right, innerWidth) && r.top >= Math.max(c.top, 0) && r.bottom <= Math.min(c.bottom, innerHeight)
+        && [r.left + 2, r.right - 2].every(x => card.contains(document.elementFromPoint(x, (r.top + r.bottom) / 2))));
+      if (!whole) T.clipped++; else if (T.wasWhole) T.ms += dt;
+      T.text = card.querySelector('.rv-ann-body').textContent;
+      T.box = [c.left, c.top, c.right, c.bottom].map(Math.round);
+      // the banner, and the toasts it pushes down the lane
+      const toasts = [...document.querySelectorAll('#ui .rv-toast')].filter(shown);
+      for (const top of [card, ...toasts]) for (const n of [...document.querySelectorAll('#ui button, #ui input, #ui [role="button"], #ui .rv-stop, #ui .rv-hud-top, #ui .rv-coach'), ...(top === card ? toasts : [])]) {
+        if (top.contains(n) || n === card || !shown(n)) continue;
+        const [w, h] = inter(top.getBoundingClientRect(), n.getBoundingClientRect());
+        if (w <= 1 || h <= 1) continue;
+        const name = `${top === card ? '' : 'toast over '}${n.getAttribute('aria-label') || n.textContent.trim().slice(0, 30)}`, o = T.over[name] ??= { w: 0, h: 0, ms: 0 };
+        o.w = Math.max(o.w, Math.round(w)); o.h = Math.max(o.h, Math.round(h)); o.ms = Math.round(o.ms + dt);
+      }
+    }
+    T.wasWhole = whole;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+/** A banner may give way to a toast and come back; wait for its whole reading time. A shortfall is reported by the caller. */
+const finished = page => page.waitForFunction(() => !document.querySelector('.rv-announce') && window.__banner.ms > 4400, null, { timeout: 15000 }).catch(() => {});
+// the longest texts the game can send
+const CREW = { specialty: 'quartermaster', name: 'Bartholomew' };
+const RUIN = 'Ruin cleared through 3 stages. +14 marks, +36 scrap. Bartholomew the quartermaster was found alive and joins.';
+const POSTED = { id: 'b_long', kind: 'kill', fromId: 'x', fromName: 'Meridian Junction', status: 'active', target: 'hound', targetName: 'Void Hound', count: 12, progress: 0, expiresAt: 1e9, reward: { marks: 5, rails: 8, scrap: 0 }, title: 'Cull 12 Void Hounds', desc: 'Meridian Junction will pay for 12 void hound kills within 5 minutes.' };
+async function banner() {
+  for (const size of sizes(SIX)) {
+    const { context, page } = await open(size, { touch: size[0] < 1200 });
+    for (const large of [false, true]) for (const kind of ['event', 'crew', 'expedition', 'bounty']) {
+      const at = `banner ${kind} ${size.join('x')}${large ? ' large' : ''}`, shot = n => page.screenshot({ path: path.join(out, `banner-${kind}-${size.join('x')}${large ? '-large' : ''}-${n}.png`) });
+      await page.evaluate(large => window.__RAIL.ctx.settings.set({ largeText: large }), large);
+      await stage(page, false); // stopped at a settlement, so the Depart bar is up
+      await go(page); await given(page); // the wagon warning shares the lane
+      if (kind === 'event') {
+        await page.evaluate(() => window.__RAIL.triggerEvent('birthday'));
+        await page.waitForFunction(COVERS.modal.shown);
+        await page.waitForTimeout(300);
+        await track(page);
+        await page.locator('.rv-event .rv-option').nth(1).click();
+      } else if (kind === 'crew') {
+        await track(page);
+        // together with a full stack of toasts
+        await page.evaluate(crew => {
+          const { bus } = window.__RAIL.ctx;
+          bus.emit('crew:joined', crew);
+          bus.emit('passengers:board', { count: 6 });
+          bus.emit('settlement:consumed', { name: 'Old Meridian Junction', hadPassengers: 14 });
+        }, CREW);
+      } else if (kind === 'expedition') {
+        await page.evaluate(() => { const R = window.__RAIL; R.sim.startExpedition(R.state.train.crew.map(c => c.id)); });
+        await page.waitForFunction(() => window.__RAIL.state.phase === 'expedition' && !document.querySelector('.rv-exp').closest('[hidden]'));
+        await track(page);
+        await page.evaluate(summary => { const R = window.__RAIL; R.ctx.bus.emit('expedition:end', { outcome: 'won', summary, rounds: 3 }); R.state.expedition = null; R.state.phase = 'running'; }, RUIN);
+      } else {
+        await track(page);
+        await page.evaluate(b => { const R = window.__RAIL; R.state.bounties.push(b); R.ctx.bus.emit('bounty:new', { id: b.id, title: b.title }); }, POSTED);
+      }
+      await page.locator('.rv-announce').waitFor();
+      await page.waitForTimeout(500);
+      const context = await page.evaluate(() => Object.fromEntries(Object.entries({ route: '.rv-route-toggle', depart: '.rv-stop' }).map(([k, q]) => [k, document.querySelector(q)?.checkVisibility({ checkVisibilityCSS: true }) ?? false])));
+      await shot('shown');
+      await finished(page);
+      const m = await page.evaluate(() => window.__banner);
+      const want = Math.max(4500, m.text.length / 24 * 1000);
+      results.push({ at, chars: m.text.length, readable: Math.round(m.ms), box: m.box, over: m.over, context });
+      need(context.route && context.depart, `${at}: Route or the Depart bar is not on screen, so nothing was proved`);
+      need(m.ms >= want - 100, `${at}: readable for ${Math.round(m.ms)} ms of ${Math.round(want)}`);
+      need(!m.clipped, `${at}: text clipped or covered in ${m.clipped} frames`);
+      need(!Object.keys(m.over).length, `${at}: covers ${JSON.stringify(m.over)}`);
+    }
+    // a tutorial card, the Route drawer and the open train, each arriving while a banner is up
+    const at = `banner meets drawer ${size.join('x')}`;
+    await page.evaluate(() => { const R = window.__RAIL; R.ctx.settings.set({ largeText: false, showTutorial: true }); });
+    await stage(page, false); await go(page); await given(page);
+    await track(page);
+    await page.evaluate(() => { const { bus } = window.__RAIL.ctx; bus.emit('tutorial:step', { step: 0, text: 'Click a glowing hex to lay track.' }); bus.emit('gate:open', {}); });
+    await page.locator('.rv-announce').waitFor();
+    await page.waitForTimeout(600);
+    const drawer = page.locator('.rv-route-toggle');
+    await drawer.click();
+    await page.waitForTimeout(1000);
+    await page.screenshot({ path: path.join(out, `banner-drawer-${size.join('x')}.png`) });
+    await drawer.click();
+    await page.evaluate(() => { window.__banner.ms = 0; });
+    await page.locator('.rv-announce').waitFor();
+    if (size[0] < 700) await finished(page); else await page.waitForFunction(() => !document.querySelector('.rv-announce'));
+    const afterDrawer = await page.evaluate(() => window.__banner.ms);
+    // the tutorial card would sit on the train strip of a short screen
+    await page.evaluate(() => { window.__RAIL.ctx.settings.set({ showTutorial: false }); document.querySelector('.rv-coach .rv-primary').click(); });
+    await page.evaluate(summary => window.__RAIL.ctx.bus.emit('event:resolved', { defId: 'birthday', option: 0, summary }), RUIN);
+    await page.locator('.rv-announce').waitFor();
+    const train = page.locator('.rv-train-toggle');
+    await train.click();
+    await page.waitForTimeout(1000);
+    await page.screenshot({ path: path.join(out, `banner-train-${size.join('x')}.png`) });
+    await train.click();
+    const m = await page.evaluate(() => window.__banner);
+    // the watcher can run before the game in the frame of the click itself, which is never drawn
+    for (const [k, o] of Object.entries(m.over)) if (o.ms < 34) delete m.over[k];
+    results.push({ at, readable: Math.round(afterDrawer), over: m.over });
+    need(!Object.keys(m.over).length, `${at}: covers ${JSON.stringify(m.over)}`);
+    if (size[0] < 700) need(afterDrawer >= 4400, `${at}: readable for only ${Math.round(afterDrawer)} ms after the drawer closed`);
+    await shut(context);
+  }
+}
+
 try {
-  for (const [name, run] of Object.entries({ events, detach, relics, menu, notices })) if (!only || only === name) { await run(); console.log(`${name}: ${failures.length} failures so far`); }
+  for (const [name, run] of Object.entries({ events, detach, relics, menu, notices, banner })) if (!only || only === name) { await run(); console.log(`${name}: ${failures.length} failures so far`); }
 } catch (error) { failures.push(String(error.stack ?? error)); }
+if (!ran) failures.push(`nothing to run for --only=${only} --size=${onlySize}`);
 if (errors.length) failures.push(`browser errors: ${errors.join('; ')}`);
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ results, failures }, null, 1));
 for (const r of results) console.log(JSON.stringify(r));
 for (const f of failures) console.log('FAIL', f);
-console.log(failures.length ? `${failures.length} failures` : 'PASS event prices, relic cards, Menu button and waiting warnings');
+console.log(failures.length ? `${failures.length} failures` : 'PASS event prices, relic cards, Menu button, waiting warnings and banners');
 await shut(browser);
 process.exit(failures.length ? 1 : 0);

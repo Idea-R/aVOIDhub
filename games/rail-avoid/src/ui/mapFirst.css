@@ -179,8 +179,13 @@
 @media (max-width: 600px) {
   #ui.rv-map-first { --rv-left-w: 0px; }
   #ui.rv-map-first .rv-left { width: 92px; z-index: 4; }
-  /* a notice spans the screen here: keep it off the Route button */
-  #ui.rv-map-first .rv-notice-rail .rv-toasts { width: auto; margin-left: 88px; }
+  /* a notice spans the screen here: keep it off the Route button, and spend the narrower card on its words */
+  #ui.rv-map-first .rv-notice-rail :is(.rv-toasts, .rv-announce-layer) { width: auto; margin-left: 88px; }
+  #ui.rv-map-first .rv-notice-rail .rv-announce { padding: 9px 11px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-head { letter-spacing: .16em; white-space: nowrap; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-title { margin-top: 3px; font-size: 16px; letter-spacing: .03em; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-rule { margin: 4px auto; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-body { line-height: 1.35; letter-spacing: 0; }
   #ui.rv-map-first.rv-route-open .rv-left { width: 260px; }
   #ui.rv-map-first.rv-bounties-open .rv-left { width: 260px; }
   #ui.rv-map-first.rv-route-open { --rv-left-w: 0px; }
@@ -206,6 +211,13 @@
   #ui .rv-junction-opt { min-height: 60px; }
   #ui .rv-junction-sub { font-size: 10px; }
   #ui .rv-jo-line .rv-jo-dist { flex-basis: auto; }
+}
+/* the smallest phones: with large text only 140px are left between the top bar and the Depart bar */
+@media (max-width: 360px) {
+  #ui.rv-map-first .rv-notice-rail { top: calc(var(--rv-top-h) + 5px); }
+  #ui.rv-map-first .rv-notice-rail .rv-announce { padding: 7px 8px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-title { margin-top: 1px; font-size: 15px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-rule { height: 0; margin: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #ui .rv-route-details, #ui .rv-cars { animation: none !important; }
