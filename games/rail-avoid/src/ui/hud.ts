@@ -454,7 +454,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
   }
   // keys 1-3 pick a branch while the chooser shows (they normally set the sim speed): capture phase so input.ts never sees them
   const onJunctionKey = (e: KeyboardEvent): void => {
-    if (junctionEl.hidden || ui.anyModal() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (junctionEl.hidden || ui.root.classList.contains('rv-cine-on') || ui.anyModal() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
     const idx = KEY_HINT.indexOf(e.key);

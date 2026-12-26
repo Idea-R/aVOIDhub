@@ -79,10 +79,13 @@ export function createUI(ctx: AppContext): UiApi {
       { el: strip.el, side: 'above' },
     ];
     return map[step] ?? { el: a.status, side: 'below' };
-  }, () => layout.freeZone());
+  }, () => layout.freeZone(), () => {
+    const t = ui.state()?.train;
+    return hud.junctionVisible() || (!!t?.stopped && t.stopReason === 'junction');
+  });
   const cine = createCinematic(ui, {
-    hideHud: () => { hud.hide(); tutorial.el.classList.add('rv-hud-off'); announcer.hold(true); },
-    showHud: () => { tutorial.el.classList.remove('rv-hud-off'); announcer.hold(false); if (ui.runActive()) hud.enter(); },
+    hideHud: () => { ui.root.classList.add('rv-cine-on'); hud.hide(); tutorial.el.classList.add('rv-hud-off'); announcer.hold(true); },
+    showHud: () => { ui.root.classList.remove('rv-cine-on'); tutorial.el.classList.remove('rv-hud-off'); announcer.hold(false); if (ui.runActive()) hud.enter(); },
     moodReset: () => mood.reset(),
   });
   const title = createTitle(ui, {
@@ -391,6 +394,7 @@ export function createUI(ctx: AppContext): UiApi {
     const now = performance.now();
     const s = ui.state();
     if (ui.runActive() && s) {
+      tutorial.update();
       announcer.hold(ui.anyModal() || ui.isOpen('inspector') || ui.isOpen('shop') || hud.junctionVisible() || !!ui.view()?.isCinematicPlaying());
       if (s.phase !== lastPhase) handlePhase(s.phase);
       if (now - hudAt >= 100) { hudAt = now; hud.update(s, now); layout.update(s); cards.update(); if (ui.isOpen('expedition')) expedition.update(s); }

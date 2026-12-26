@@ -781,12 +781,24 @@
   #ui .rv-event .rv-options { gap: 4px; margin-top: 5px; }
   #ui .rv-event .rv-hint { margin-top: 5px; }
 }
+/* Phones: the choices are the only way forward, so the card takes the full width and stacks under a short scene. */
+@media (max-width: 600px) {
+  #ui .rv-overlay.rv-zone:not(.rv-track-overlay):has(> .rv-event:not(.rv-conversation)) { padding: calc(var(--rv-top-h) + 10px) 10px 10px; }
+  #ui:has(> .rv-overlay.rv-zone:not([hidden]) > .rv-event) .rv-left,
+  #ui:has(> .rv-overlay.rv-zone:not([hidden]) > .rv-event) .rv-left .rv-route-details { visibility: hidden; }
+  #ui .rv-event .rv-event-body.rv-has-scene { grid-template-columns: minmax(0, 1fr); }
+  #ui .rv-event .rv-event-scene { height: 150px; min-height: 0; }
+  #ui .rv-event .rv-option { min-height: 44px; }
+}
 
 /* --- pause --- */
 #ui .rv-pause .rv-menu { display: flex; flex-direction: column; gap: 6px; }
 #ui .rv-seed { font-family: ui-monospace, Consolas, monospace; color: var(--fg2); font-size: calc(12 * var(--u)); letter-spacing: 0.06em; }
 
 /* --- results --- */
+/* The run is over: live HUD chrome must not sit on top of the headline and the reason. */
+#ui:has(> .rv-overlay:not([hidden]) > .rv-results) .rv-hud,
+#ui:has(> .rv-overlay:not([hidden]) > .rv-results) .rv-hud .rv-route-details { visibility: hidden; }
 #ui .rv-results { position: relative; width: min(94vw, calc(620 * var(--u))); text-align: center; }
 #ui .rv-results > * { position: relative; }
 #ui .rv-results h1 { margin: 6px 0 2px; font-size: clamp(28px, 4.5vw, 54px); letter-spacing: 0.24em; text-transform: uppercase; font-weight: 800; }

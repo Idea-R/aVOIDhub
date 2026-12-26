@@ -29,6 +29,8 @@
 #ui .rv-jm-label span { font: 12px/1.3 system-ui; color: #e6e9f2; }
 #ui .rv-jm-label small { font: 10px/1.2 system-ui; text-transform: uppercase; letter-spacing: .08em; color: #b8c3d4; }
 #ui.rv-modal-open .rv-route-overlay, #ui.rv-inspector-open .rv-route-overlay { visibility: hidden; pointer-events: none; }
+/* The opening's title cards own the screen; the chooser waits for them to finish. */
+#ui.rv-cine-on .rv-route-overlay, #ui.rv-cine-on .rv-route-overlay * { visibility: hidden; pointer-events: none; }
 @media (max-width: 600px) {
   #ui .rv-route-overlay.rv-junction { left: 8px; right: 8px; top: calc(var(--rv-top-h) + 62px); bottom: calc(var(--rv-dock-h) + 16px); }
   #ui .rv-jm-label { width: 118px; }
