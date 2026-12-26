@@ -6,6 +6,8 @@
  * 'ordinary' - looks after coal/scrap/ammo, repairs at yards and staffed stops, buys guns and power.
  * 'slow'     - the same choices, but decides every 3 s, plans only when 2 tiles remain and never leaves a stop early.
  * 'careless' - the older recovery-probe policy: nearest stop, one cannon, never manages supplies.
+ * With `heed`, any of them also acts on the Iron Wagon notice until the fight starts: it favours yards while
+ * it lacks a cannon or a sound locomotive, saves for the cannon, and holds a staffed stop for field repairs.
  * Neither is a model of human skill; their survival rates are not human win rates.
  */
 import type { SimApi } from '../../src/sim/api';
@@ -81,6 +83,9 @@ function event(sim: SimApi, policy: Policy): void {
 /** About 45 hexes of travel for the starting train: a player watching the gauge detours before it is empty. */
 const COAL_LOW = 45;
 
+const locoHurt = (sim: SimApi) => sim.state.train.cars[0].hp < sim.state.train.cars[0].maxHp * 0.7;
+const unready = (sim: SimApi) => locoHurt(sim) || !sim.state.train.cars.some(c => c.type === 'cannon');
+
 function settlementScore(sim: SimApi, st: Settlement, distance: number): number {
   const t = sim.state.train, r = t.resources;
   let score = -distance;
@@ -94,7 +99,7 @@ function settlementScore(sim: SimApi, st: Settlement, distance: number): number 
   return score;
 }
 
-function plan(sim: SimApi, policy: Policy): void {
+function plan(sim: SimApi, policy: Policy, heed: boolean): void {
   const s = sim.state, t = s.train;
   if (s.route.path.length - 1 - t.routeIndex >= (policy === 'slow' ? 3 : sim.currentPlanRange() - 1)) return;
   if (s.route.blocked) sim.clearPlan();
@@ -102,7 +107,7 @@ function plan(sim: SimApi, policy: Policy): void {
   const reach = (st: Settlement) => policy !== 'careless' && t.resources.coal < COAL_LOW && (st.offers.coal ?? 0) > 0 ? 16 : 9;
   const targets = s.settlements
     .filter(st => !st.visited && !st.consumed && st.col > end[0] && hexDistance(st.col, st.row, ...end) <= reach(st))
-    .map(st => { const d = hexDistance(st.col, st.row, ...end); return { st, score: policy === 'careless' ? -d : settlementScore(sim, st, d) }; })
+    .map(st => { const d = hexDistance(st.col, st.row, ...end); return { st, score: (policy === 'careless' ? -d : settlementScore(sim, st, d)) + (heed && st.type === 'yard' && unready(sim) ? 12 : 0) }; })
     .sort((a, b) => b.score - a.score);
   if (targets.slice(0, 3).some(({ st }) => sim.planPathTo(st.col, st.row).ok)) return;
   if (sim.junctionOptions().sort((a, b) => b.col - a.col).some(b => sim.planTile(b.col, b.row).ok)) return;
@@ -110,10 +115,11 @@ function plan(sim: SimApi, policy: Policy): void {
   if (tile) sim.planTile(tile.col, tile.row);
 }
 
-function service(sim: SimApi, policy: Policy): void {
+function service(sim: SimApi, policy: Policy, heed: boolean): void {
   const s = sim.state, t = s.train;
   if (!t.stopped || t.stopReason !== 'settlement') return;
   const margin = sim.voidDistance();
+  if (heed && !s.boss.active && margin > 400 && t.resources.scrap > 5 && locoHurt(sim) && (t.service?.repairing || (sim.canService() && sim.setFieldRepair(true)))) return;
   if (policy !== 'careless') {
     const repairing = !!t.service?.repairing;
     // Sitting still under a boss's guns costs more hull than the workshop restores.
@@ -125,7 +131,7 @@ function service(sim: SimApi, policy: Policy): void {
 }
 
 /** One decision. Call every DECISION_STEPS sim steps; dialogs do not advance sim time. */
-export function decide(sim: SimApi, policy: Policy): void {
+export function decide(sim: SimApi, policy: Policy, heed = false): void {
   const s = sim.state;
   switch (s.phase) {
     case 'shop': shop(sim, policy); break;
@@ -139,7 +145,7 @@ export function decide(sim: SimApi, policy: Policy): void {
       else sim.expeditionAction('strike');
       break;
     }
-    case 'running': assignCrew(sim, policy); service(sim, policy); plan(sim, policy); break;
+    case 'running': assignCrew(sim, policy); service(sim, policy, heed); plan(sim, policy, heed); break;
     default: break;
   }
 }

@@ -3,7 +3,9 @@
  * progress, then plays the seeds across at most 6 child processes.
  *
  *   node verify/balance/run.mjs [--policy=ordinary|slow|careless|all] [--set=tuning|heldout|both]
- *                               [--seeds=1,2,3] [--col=80] [--seconds=2400] [--jobs=6] [--json=file]
+ *                               [--seeds=1,2,3] [--col=80] [--seconds=2400] [--jobs=6] [--json=file] [--heed]
+ *
+ * --heed: scripted players act on the Iron Wagon notice. Use --col=99 to include that fight.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,7 +28,7 @@ const policies = !args.policy || args.policy === 'all' ? ['ordinary', 'slow', 'c
 const col = args.col ?? '80', seconds = args.seconds ?? '2400', jobs = Math.max(1, Math.min(6, Number(args.jobs ?? 6)));
 
 const hash = f => createHash('sha256').update(readFileSync(join(root, f))).digest('hex').slice(0, 10);
-const sources = Object.fromEntries(['src/core/config.ts', 'src/sim/waves.ts', 'src/sim/expedition.ts'].map(f => [f, hash(f)]));
+const sources = Object.fromEntries(['src/core/config.ts', 'src/sim/waves.ts', 'src/sim/expedition.ts', 'src/sim/bosses.ts', 'verify/balance/player.ts'].map(f => [f, hash(f)]));
 const out = mkdtempSync(join(tmpdir(), 'rail-balance-'));
 const started = Date.now();
 const rows = [];
@@ -35,7 +37,7 @@ try {
     rollupOptions: { output: { entryFileNames: 'worker.mjs' } } } });
   const queue = policies.flatMap(policy => Object.values(sets).flat().map(seed => ({ policy, seed })));
   const play = ({ policy, seed }) => new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [join(out, 'worker.mjs'), policy, col, seconds, String(seed)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [join(out, 'worker.mjs'), policy, col, seconds, 'heed' in args ? 'heed' : '-', String(seed)], { stdio: ['ignore', 'pipe', 'inherit'] });
     let text = '';
     child.stdout.on('data', d => { text += d; });
     child.on('error', fail);
@@ -60,6 +62,14 @@ for (const policy of policies) for (const [set, seeds] of Object.entries(sets)) 
     coalOut: r.filter(x => x.starved.coal).length, ammoOut: r.filter(x => x.starved.ammo).length, medianMinVoidZ2: median(r.map(x => x.minVoidZone2)) });
 }
 console.table(summary);
+const wagon = policies.flatMap(policy => Object.entries(sets).map(([set, seeds]) => {
+  const f = rows.filter(r => r.policy === policy && seeds.includes(r.seed)).flatMap(r => r.fights).filter(x => x.type === 'boss_wagon');
+  const n = o => f.filter(x => x.outcome === o).length;
+  const share = (a, k) => { const t = f.reduce((s, x) => s + Object.values(x[a]).reduce((p, q) => p + q, 0), 0); return t ? Math.round(100 * f.reduce((s, x) => s + (x[a][k] ?? 0), 0) / t) : 0; };
+  return { policy, set, fights: f.length, killed: n('killed'), outran: n('outran'), defeat: n('defeat'), noCannon: f.filter(x => !x.start.cannon).length,
+    hurtLoco: f.filter(x => x.start.loco < x.start.locoMax * 0.7).length, medianSeconds: median(f.map(x => x.seconds)), 'gun%': share('damage', 'shell'), 'ram%': share('damage', 'bossRam'), 'gun% on loco': share('loco', 'shell') };
+}));
+if (wagon.some(w => w.fights)) { console.log('Iron Wagon fights'); console.table(wagon); }
 console.log(`end column ${col}; ${((Date.now() - started) / 1000).toFixed(0)}s wall; sources ${JSON.stringify(sources)}`);
 console.log('Scripted-player results are not human win rates.');
 if (args.json) writeFileSync(args.json, JSON.stringify({ sources, col, summary, rows }, null, 1));
