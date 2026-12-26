@@ -11,6 +11,7 @@ import type { SimState, Settlement, ResourceKey } from '../core/types';
 import type { GameEvents } from '../core/events';
 import { CAR_DEFS } from '../core/cars';
 import { nodeMeta } from './nodes';
+import { say } from './shortcuts';
 import { levelOf, levelPips } from './levels';
 import { settlementLine, lineName, lineFlavour, lineCss, lineKey } from './lines';
 
@@ -171,7 +172,7 @@ export function createHoverCards(ui: UiShared, layout: { freeZone(): Rect }): Ho
         else if (t?.terrain === 'mountain') why = 'Mountain — impassable';
       }
       // A non-adjacent tile is a route destination, not an invalid click.
-      if (why === 'Not adjacent to the plan') text = '⌖ Click to route here · existing rail first';
+      if (why === 'Not adjacent to the plan') text = say('⌖ Click to route here · existing rail first', '⌖ Tap to route here · existing rail first');
       else { text = '✕ ' + why; tone = 'rv-no'; }
     } else if (p.free) { text = 'FREE · old rail'; tone = 'rv-free'; }
     else text = `${p.cost} rail${p.cost === 1 ? '' : 's'}`;

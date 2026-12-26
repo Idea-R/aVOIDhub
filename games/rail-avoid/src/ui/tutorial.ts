@@ -1,5 +1,6 @@
 /** Tutorial coach-marks: compact cards with a progress-dot row, anchored to HUD elements but always inside the free zone. */
 import { el, btn, setText } from './dom';
+import { hint, touchWording } from './shortcuts';
 import type { UiShared } from './shared';
 import type { Rect } from './layout';
 import { popIn } from './motion';
@@ -27,7 +28,7 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
   );
   const layer = el('div', { class: 'rv-tutorial-layer' }, card);
   layer.hidden = true;
-  let current = -1;
+  let current = -1, currentText = '';
   /** Tips that arrived while the route chooser was open, shown one at a time afterwards. */
   let waiting: Array<{ step: number; text: string }> = [];
 
@@ -37,9 +38,9 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
       if (step !== JUNCTION_STEP && !waiting.some(w => w.step === step)) waiting = [...waiting, { step, text }].sort((a, b) => a.step - b.step);
       return;
     }
-    current = step;
+    current = step; currentText = text;
     setText(stepEl, `Tutorial ${Math.min(total, step + 1)} / ${total}`);
-    setText(textEl, text);
+    textEl.replaceChildren(hint(text, touchWording(text)));
     dots.forEach((d, i) => { d.classList.toggle('rv-done', i < step); d.classList.toggle('rv-cur', i === step); });
     dotsEl.setAttribute('aria-valuenow', String(step + 1));
     layer.hidden = false;
@@ -57,7 +58,7 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
   function update(): void {
     if (choosingRoute()) {
       if (layer.hidden) return;
-      const held = { step: current, text: textEl.textContent ?? '' };
+      const held = { step: current, text: currentText };
       layer.hidden = true; current = -1;
       show(held.step, held.text);
     } else if (layer.hidden && waiting.length) dismiss();

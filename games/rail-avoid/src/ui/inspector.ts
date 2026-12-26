@@ -6,6 +6,7 @@ import { CAR_DEFS } from '../core/cars';
 import { TRAIN } from '../core/config';
 import { levelOf, levelPips, levelEffect, hasUpgrades, carUpgradeCost, upgradeApi, MAX_LEVEL, ROMAN } from './levels';
 import { crewPortrait } from './crewArt';
+import { say } from './shortcuts';
 import { carArtFor } from './carArt';
 import { guardDamage } from '../core/guards';
 import { fieldRepairTarget } from '../sim/service';
@@ -294,7 +295,7 @@ export function createInspector(ui: UiShared): Inspector {
     }
     foot.replaceChildren(repairBtn, ...upgradeBtns, sellBtn, leftBtn, rightBtn, detachBtn, btn('Close', () => { ui.audio().ui('close'); ui.selectCar(-1); }, { class: 'rv-small', aria: 'Close inspector (T)' }));
     if (!canShop) foot.appendChild(el('div', { class: 'rv-hint', text: canReorder
-      ? 'Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.'
+      ? say('Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.', 'Reorder here. Field repairs hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Tap Depart now to leave.')
       : 'Staffed stops: reorder and repair slowly to 80%. Yards: instant full repair, upgrades and trading.' }));
 
     dyn = { hpText, hpFill, heatText, heatFill, powerText, ammoText, paxText, boardText, statusText, heroStatus, guardText, repairBtn, sellBtn, leftBtn, rightBtn, detachBtn, crewHp };
@@ -339,7 +340,7 @@ export function createInspector(ui: UiShared): Inspector {
     const canShop = !!sim && sim.canShop();
     const cost = repairCost(car);
     const repairing = !!s.train.service?.repairing;
-    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : repairing ? 'Stop field repairs (P)' : 'Field repair fleet (P)');
+    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : (repairing ? 'Stop field repairs' : 'Field repair fleet') + say(' (P)', ''));
     dyn.repairBtn.title = canShop ? 'Instant repair for this car' : 'Slowly repair the weakest cars to 80%; 1 scrap / 8 HP. World time continues.';
     dyn.repairBtn.disabled = canShop ? cost <= 0 || s.train.resources.scrap < 1 : !sim?.canService() || (!repairing && (!fieldRepairTarget(s) || s.train.resources.scrap <= 0));
     for (const c of dyn.crewHp) {

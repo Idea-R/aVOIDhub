@@ -1,7 +1,7 @@
 /** Pause menu. */
 import { el, btn, setText } from './dom';
 import type { UiShared } from './shared';
-import { withHotkey } from './shortcuts';
+import { hint, withHotkey } from './shortcuts';
 
 export interface PauseActions { restart(): void; newSeed(): void; quit(): void }
 
@@ -31,7 +31,7 @@ export function createPause(ui: UiShared, actions: PauseActions): { el: HTMLElem
         btn('Settings', () => { ui.audio().ui('open'); ui.open('settings'); }, { class: 'rv-big' }),
         btn('Save & Quit to title', () => { ui.audio().ui('confirm'); ui.close('pause'); actions.quit(); }, { class: 'rv-big', aria: 'Save and quit to title' }),
       ),
-      el('div', { class: 'rv-hint', text: 'C / Esc resume · Tab choose · Enter confirm focused choice. Progress is auto-saved.' }),
+      el('div', { class: 'rv-hint' }, hint('C / Esc resume · Tab choose · Enter confirm focused choice.', 'Tap Resume to carry on.'), ' Progress is auto-saved.'),
     ),
   );
   function refresh(): void {

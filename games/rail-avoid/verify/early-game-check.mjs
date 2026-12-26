@@ -110,11 +110,13 @@ async function check({ name, width, height, touch }) {
   return { name, failures };
 }
 
-const results = await Promise.all([
+// One browser at a time: three at once starve each other of frames and fail on timing, not on the game.
+const results = [];
+for (const size of [
   { name: 'desktop-1440x900', width: 1440, height: 900, touch: false },
   { name: 'tablet-1024x768', width: 1024, height: 768, touch: false },
   { name: 'phone-390x844', width: 390, height: 844, touch: true },
-].map(check));
+]) results.push(await check(size));
 for (const r of results) {
   console.log(`${r.failures.length ? 'FAIL' : 'PASS'} ${r.name}`);
   for (const f of r.failures) console.log(`  - ${f}`);

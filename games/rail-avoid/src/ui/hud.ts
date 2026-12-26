@@ -19,7 +19,8 @@ import { nearbyTrackEncounter } from '../core/trackEncounters';
 import { LINE_NAMES } from '../core/config';
 import { fieldRepairTarget } from '../sim/service';
 import { CAR_DEFS } from '../core/cars';
-import { withHotkey } from './shortcuts';
+import { hint, say, withHotkey } from './shortcuts';
+import { placeStops, walkBack } from './junctionLayout';
 import { readJunctionOptions, currentLine, lineName, lineFlavour, lineCss, lineKey, LINE_BUILT, LINE_UNKNOWN, type JunctionOption } from './lines';
 
 export interface Hud {
@@ -100,7 +101,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       el('span', { class: 'rv-people-stat' }, el('small', { text: 'Passengers' }), paxV, paxCap),
       el('span', { class: 'rv-chip-sep', 'aria-hidden': 'true', text: '/' }),
       el('span', { class: 'rv-people-stat' }, el('small', { text: 'Crew' }), crewV), morale),
-    el('span', { class: 'rv-chip-help', role: 'tooltip', text: 'Click to post an available specialist to a car. Passengers consume food; low morale puts them at risk.' }));
+    el('span', { class: 'rv-chip-help', role: 'tooltip', }, hint('Click', 'Tap'), ' to post an available specialist to a car. Passengers consume food; low morale puts them at risk.'));
   const openCrewAssignment = (): void => {
     const s = ui.state();
     if (!s || !s.train.cars.length) return;
@@ -314,7 +315,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       el('span', { class: 'rv-junction-ico', 'aria-hidden': 'true', text: '⑂' }),
       el('span', { class: 'rv-junction-title', text: 'Choose your route' }),
       el('span', { class: 'rv-junction-sub', text: 'Train held · choose to continue' }),
-      el('span', { class: 'rv-junction-keys', 'aria-hidden': 'true', text: 'Click a numbered stop · or press 1–3' })),
+      el('span', { class: 'rv-junction-keys', 'aria-hidden': 'true' })),
     junctionMap);
   junctionEl.hidden = true;
   let junctionOpts: JunctionOption[] = [];
@@ -338,7 +339,8 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
     const s = ui.state();
     const end = s?.route.path[s.route.path.length - 1];
     if (!end) return;
-    setText(junctionEl.querySelector('.rv-junction-keys'), `Click a numbered stop · or press ${opts.map((_, i) => KEY_HINT[i]).join(' / ')}`);
+    junctionEl.querySelector('.rv-junction-keys')?.replaceChildren(
+      hint(`Click a numbered stop · or press ${opts.map((_, i) => KEY_HINT[i]).join(' / ')}`, 'Tap a numbered stop'));
     const width = junctionMap.clientWidth || 720, height = junctionMap.clientHeight || 400;
     // One uniform projection for every branch: preserve the rail bends and orientation.
     // Preview six edges; the destination label still reports the full distance.
@@ -354,6 +356,8 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       y: height / 2 + (p.y - (minY + maxY) / 2) * scale,
     });
     const paths = traces.map(t => t.map(project));
+    // Rails keep their true shape. Only the stops move, and only when lines meet (usually at the same town).
+    const stops = placeStops(paths, width, height);
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.classList.add('rv-junction-rails');
@@ -369,6 +373,28 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
         rail.setAttribute('d', d);
         group.appendChild(rail);
       }
+      // Where this line runs over an earlier one, let the earlier colour show through as dashes.
+      const isShared = (j: number, k: number): boolean => paths[k].some((q, n) => n > 0 && [[path[j - 1], path[j]], [path[j], path[j - 1]]]
+        .some(([a, b]) => Math.hypot(paths[k][n - 1].x - a.x, paths[k][n - 1].y - a.y) < 1 && Math.hypot(q.x - b.x, q.y - b.y) < 1));
+      for (let j = 1; j < path.length; j++) {
+        const under = opts.findIndex((o, k) => k < i && o.line !== opts[i].line && isShared(j, k));
+        if (under < 0) continue;
+        const shared = document.createElementNS(svg.namespaceURI, 'path');
+        shared.setAttribute('class', 'rv-rail-shared');
+        shared.setAttribute('d', `M${path[j - 1].x.toFixed(2)},${path[j - 1].y.toFixed(2)} L${path[j].x.toFixed(2)},${path[j].y.toFixed(2)}`);
+        shared.setAttribute('style', `--line:${lineCss(opts[under].line)}`);
+        group.appendChild(shared);
+      }
+      const { anchor } = stops[i];
+      if (anchor.x !== stops[i].x || anchor.y !== stops[i].y) {
+        const leader = document.createElementNS(svg.namespaceURI, 'path');
+        leader.setAttribute('class', 'rv-rail-leader');
+        leader.setAttribute('d', `M${anchor.x.toFixed(2)},${anchor.y.toFixed(2)} L${stops[i].x.toFixed(2)},${stops[i].y.toFixed(2)}`);
+        const dot = document.createElementNS(svg.namespaceURI, 'circle');
+        dot.setAttribute('class', 'rv-rail-anchor');
+        dot.setAttribute('cx', anchor.x.toFixed(2)); dot.setAttribute('cy', anchor.y.toFixed(2)); dot.setAttribute('r', '5');
+        group.append(leader, dot);
+      }
       group.setAttribute('data-trace', JSON.stringify((opts[i].trace ?? [end, [opts[i].col, opts[i].row]]).slice(0, 7)));
       svg.appendChild(group);
     });
@@ -376,7 +402,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
     const center = el('span', { class: 'rv-jm-center', 'aria-hidden': 'true', text: '◎', style: `left:${origin.x}px;top:${origin.y}px` },
       el('span', { class: 'rv-jm-you', text: 'Your train' }));
     junctionBtns.replaceChildren(...opts.map((o, i) => {
-      const at = paths[i][paths[i].length - 1];
+      const at = stops[i];
       const n = o.next;
       const b = btn('', () => chooseJunction(i), { class: 'rv-junction-opt rv-jm-endpoint', aria: `Branch ${KEY_HINT[i]}: ${optionLabel(o)}. Choose to continue.` });
       b.style.cssText = `--line:${lineCss(o.line)};left:${at.x}px;top:${at.y}px`;
@@ -397,21 +423,24 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       return b;
     }));
     junctionMap.replaceChildren(svg, center, junctionBtns);
-    // Labels may move around their fixed node; rail geometry and node positions never do.
-    const occupied = paths.map(p => { const a = p[p.length - 1]; return { x: a.x - 26, y: a.y - 26, w: 52, h: 52 }; });
+    // Labels may move around their fixed node; rail geometry never does.
+    const occupied = stops.map(a => ({ x: a.x - 26, y: a.y - 26, w: 52, h: 52 }));
+    const railPoints = paths.flatMap(walkBack);
     occupied.push({ x: origin.x - 42, y: origin.y - 24, w: 84, h: 70 });
     const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => Math.max(0, Math.min(a.x+a.w, b.x+b.w)-Math.max(a.x,b.x)) * Math.max(0, Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
     Array.from(junctionBtns.children).forEach((button, i) => {
       const label = button.querySelector<HTMLElement>('.rv-jm-label')!;
-      const at = paths[i][paths[i].length - 1];
+      const at = stops[i];
       const w = label.offsetWidth, h = label.offsetHeight;
       const above = { x: at.x - w / 2, y: at.y - 32 - h, w, h };
       const below = { x: at.x - w / 2, y: at.y + 32, w, h };
       const candidates = at.y < origin.y - 20 ? [above, below] : [below, above];
       candidates.push({ x: at.x + 32, y: at.y-h/2, w, h }, { x: at.x-32-w, y: at.y-h/2, w, h });
+      for (const c of [above, below]) candidates.push({ ...c, x: at.x - 14 }, { ...c, x: at.x + 14 - w });
       const scored = candidates.map((c, index) => {
         const box = { ...c, x: clamp(c.x, 0, Math.max(0, width-w)), y: clamp(c.y, 0, Math.max(0, height-h)) };
-        return { box, score: occupied.reduce((sum, other) => sum + overlap(box, other), 0) + index };
+        return { box, score: 6 * occupied.reduce((sum, other) => sum + overlap(box, other), 0) + index
+          + 40 * railPoints.filter(p => p.x > box.x && p.x < box.x + w && p.y > box.y && p.y < box.y + h).length };
       }).sort((a,b) => a.score-b.score);
       const best = scored[0].box;
       label.style.cssText = `left:${best.x-at.x+20}px;top:${best.y-at.y+20}px;bottom:auto;transform:none`;
@@ -784,11 +813,11 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
     if (updateJunction(s, atFork)) { show(stopEl, false); lastStopSig = ''; return; }
     let text = '', cls = 'rv-stop rv-panel', depart = false, haven = false, ico = '', type = '', color = '';
     if (t.reversing) {
-      text = 'Reversing — press R or Stop to halt'; cls += ' rv-reversing'; ico = '◀';
+      text = say('Reversing — press R or Stop to halt', 'Reversing — tap Stop to halt'); cls += ' rv-reversing'; ico = '◀';
     } else if (!t.stopped || t.stopReason === 'none') { show(stopEl, false); lastStopSig = ''; return; }
     else {
       switch (t.stopReason) {
-        case 'no_route': text = 'No track ahead — click a hex to plan'; cls += ' rv-no-route'; ico = '⌖'; break;
+        case 'no_route': text = say('No track ahead — click a hex to plan', 'No track ahead — tap a hex to plan'); cls += ' rv-no-route'; ico = '⌖'; break;
         case 'settlement': {
           const p = s.route.path[Math.min(t.routeIndex, s.route.path.length - 1)];
           let name = 'Settlement', stType = '';

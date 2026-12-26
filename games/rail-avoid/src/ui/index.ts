@@ -316,7 +316,7 @@ export function createUI(ctx: AppContext): UiApi {
     bus.on('tutorial:step', ({ step, text }) => { if (ui.runActive()) tutorial.show(step, text); }),
     bus.on('ui:notify', ({ text, kind }) => note(text, kind)),
     bus.on('wave:warning', ({ type, from, in: secs }) => { const n = ENEMY_DEFS[type]?.name ?? type; note(`${n}s incoming from the ${String(from).toUpperCase()} in ${Math.ceil(secs)}s`, 'warn', 3000, 'wave'); }),
-    bus.on('boss:spawn', ({ type, name }) => cinematicSoon(() => say('Boss', name, type === 'boss_wagon' ? 'Armoured target: cannon shells hit hardest. Keep moving while it lines up a ram.' : 'It blocks the line. Fight it or find a way around.', 'bad', 4.2))),
+    bus.on('boss:spawn', ({ type, name }) => cinematicSoon(() => say('Boss', name, type === 'boss_wagon' ? 'Armoured target: cannon shells hit hardest. Keep moving: it fires faster at a stopped train.' : 'It blocks the line. Fight it or find a way around.', 'bad', 4.2))),
     bus.on('boss:died', ({ type }) => say('Boss', `${ENEMY_DEFS[type]?.name ?? 'Boss'} destroyed`, 'The line ahead is clear.', 'good')),
     bus.on('settlement:reached', ({ id, name, type, rewards, passengers, crew }) => {
       lastSettlement = id; lastSettlementAt = performance.now();
