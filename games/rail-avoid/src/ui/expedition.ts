@@ -23,7 +23,7 @@ import { EXPEDITION } from '../core/config';
 import { gsap, D, isReduced, shake, Particles, popIn } from './motion';
 import { foeSilhouette } from './silhouettes';
 import { CREW_AVATARS, crewPortrait, setCrewPortrait } from './crewArt';
-import { withHotkey, commandKey, hint, say as inputWording } from './shortcuts';
+import { withHotkey, commandKey, hint, say as inputWording, worded } from './shortcuts';
 import brassFrame from '/art/ui/expedition-brass-frame-v2.webp?url&inline';
 import ruinApproach from '/art/scenes/ruin-approach-v2.webp?url&inline';
 import buriedConcourse from '/art/scenes/buried-concourse-v2.webp?url&inline';
@@ -148,12 +148,13 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
   const menuPosition = el('span', { class: 'rv-exp-menu-position' });
   const targetEl = el('span', { class: 'rv-exp-target', text: '' });
   const actionBtn = (kind: ExpeditionActionKind, label: string, key: string, desc: string) => {
-    const b = el('button', { class: 'rv-btn rv-exp-action rv-exp-a-' + kind, type: 'button', 'data-kind': kind, 'aria-label': `${label} (${key})` },
+    const b = el('button', { class: 'rv-btn rv-exp-action rv-exp-a-' + kind, type: 'button', 'data-kind': kind },
       el('span', { class: 'rv-exp-a-heading' },
         el('kbd', { class: 'rv-exp-a-key', 'aria-hidden': 'true', text: key }),
         el('span', { class: 'rv-exp-a-label', text: label })),
       el('span', { class: 'rv-exp-a-mode', text: kind === 'strike' ? 'Timed attack' : kind === 'special' ? 'Crew skill' : kind === 'guard' ? 'Brace now' : '' }),
       el('span', { class: 'rv-exp-a-desc', text: desc }));
+    worded(b, 'aria-label', `${label} (${key})`, label);
     b.addEventListener('click', () => act(kind));
     b.setAttribute('aria-keyshortcuts', key);
     return b;
@@ -463,7 +464,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       : view && f === view.foe && a.specialty === 'surveyor' ? 'Stun him: the marked blow is cancelled.'
       : mine && a.specialty === 'mechanic' ? 'Strike and brace the mark. The spike sticks; he loses a turn.' : sp?.desc ?? '';
     setText(specialBtn.querySelector('.rv-exp-a-desc'), special);
-    specialBtn.setAttribute('aria-label', `${sp?.name ?? 'Special'} (E). ${special}`);
+    worded(specialBtn, 'aria-label', `${sp?.name ?? 'Special'} (E). ${special}`, `${sp?.name ?? 'Special'}. ${special}`);
     setText(guardBtn.querySelector('.rv-exp-a-desc'), mine ? 'Brace the mark: half damage. The spike sticks; he loses a turn.' : 'Brace: the next blow is halved.');
     setText(swapBtn.querySelector('.rv-exp-a-desc'), mine ? 'Step off the mark. Your partner takes a lighter blow.' : view?.move === 'heavy' ? `Trade places. Pull ${view.target.name} off the mark.` : 'Choose an ally. Uses your turn, not theirs.');
   }
@@ -499,13 +500,13 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       });
       return b;
     });
-    const cancel = btn('Cancel — keep formation', closeSwap, { aria: 'Cancel formation swap (Escape)' });
+    const cancel = worded(btn('Cancel — keep formation', closeSwap), 'aria-label', 'Cancel formation swap (Escape)', 'Cancel — keep formation');
     cancel.dataset.cancelSwap = '';
     swapOverlay.replaceChildren(el('div', { class: 'rv-exp-swap-card' },
       el('span', { class: 'rv-label', text: 'Formation' }), el('h2', { text: `Move ${actor.name}` }),
       el('p', { text: 'Choose a partner to confirm. This uses your turn; your ally keeps theirs. No HP or supplies spent.' }),
       el('div', { class: 'rv-exp-swap-options' }, ...choices),
-      el('div', { class: 'rv-exp-swap-footer' }, cancel, el('span', { text: `1–${choices.length} choose · Esc cancel · Controller A select / B cancel` })),
+      el('div', { class: 'rv-exp-swap-footer' }, cancel, hint(`1–${choices.length} choose · Esc cancel · Controller A select / B cancel`, 'Tap a partner to swap')),
     ));
   }
   function openSwap(): void {
@@ -745,7 +746,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     placeOver(ring, targetEl2);
     ring.className = 'rv-exp-ring rv-ring-' + kind;
     timingKey = kind === 'guard' ? 'g' : x()?.pending?.kind === 'special' ? 'e' : 's';
-    setText(ringLabel, `${label} · ${timingKey.toUpperCase()} / SPACE`);
+    setText(ringLabel, `${label} · ${inputWording(`${timingKey.toUpperCase()} / SPACE`, 'TAP')}`);
     const pending = x()?.pending;
     const victim = pending ? x()?.actors[pending.actorIndex] : null;
     const incoming = pending && kind === 'guard' ? expeditionEnemyIntent(x()!, pending.foeIndex) : null;
@@ -928,7 +929,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       el('p', { text: 'Wounds carry forward. Clear the final chamber to earn the reward. You can still retreat on your turn.' }),
       el('div', { class: 'rv-exp-depth-status' }, ...xs.actors.map(a => el('span', { class: a.down ? 'rv-down' : '', text: `${a.name} · ${Math.round(a.hp)} HP · ${cap(a.position)}` }))),
       el('div', { class: 'rv-actions' }, deeper, withdraw),
-      el('div', { class: 'rv-shortcut-hint', text: 'C continue · F retreat · Tab choose · Enter confirm focused choice' }),
+      el('div', { class: 'rv-shortcut-hint' }, hint('C continue · F retreat · Tab choose · Enter confirm focused choice', 'Tap a choice.')),
     );
     stageGateEl.replaceChildren(card);
     show(stageGateEl, true);
@@ -951,12 +952,12 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const sc = summary.match(/\+(\d+) scrap/); if (sc) rewards.push(`⚙ ${sc[1]} scrap`);
     if (/joins/.test(summary)) rewards.push('⚒ a new crew member');
     if (xs.rewardRelic) rewards.push('✦ relic choice');
-    const cont = btn('Continue', () => {
+    const cont = worded(btn('Continue', () => {
       const sim = ui.sim();
       if (!sim) return;
       ui.audio().ui('confirm');
       if (!sim.endExpedition()) ui.audio().ui('error');
-    }, { class: 'rv-primary rv-big', aria: 'Continue (Enter)' });
+    }, { class: 'rv-primary rv-big' }), 'aria-label', 'Continue (Enter)', 'Continue');
     cont.dataset.autofocus = '';
     withHotkey(cont, 'C');
     const card = el('div', { class: 'rv-panel rv-modal rv-exp-result rv-res-' + outcome },
@@ -968,7 +969,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
         crewPortrait(a.specialty, 'rv-exp-result-portrait'),
         el('span', { text: `${a.name} ${a.down ? '— carried back' : `${Math.round(a.hp)} HP`}` })))),
       el('div', { class: 'rv-actions' }, cont),
-      el('div', { class: 'rv-shortcut-hint', text: 'C / Enter continue' }),
+      el('div', { class: 'rv-shortcut-hint' }, hint('C / Enter continue', 'Tap to continue')),
     );
     resultEl.replaceChildren(card);
     show(resultEl, true);

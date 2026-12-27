@@ -19,7 +19,7 @@ import { nearbyTrackEncounter } from '../core/trackEncounters';
 import { LINE_NAMES } from '../core/config';
 import { fieldRepairTarget } from '../sim/service';
 import { CAR_DEFS } from '../core/cars';
-import { hint, say, withHotkey } from './shortcuts';
+import { hint, say, withHotkey, worded } from './shortcuts';
 import { placeStops, walkBack } from './junctionLayout';
 import { readJunctionOptions, currentLine, lineName, lineFlavour, lineCss, lineKey, LINE_BUILT, LINE_UNKNOWN, type JunctionOption } from './lines';
 
@@ -192,22 +192,23 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
 
   // ---------- top-right: speaker + speed + menu ----------
   const speedBtns: Array<{ mul: 0 | 1 | 2 | 4; b: HTMLButtonElement }> = [];
-  const mkSpeed = (mul: 0 | 1 | 2 | 4, label: string, aria: string) => {
+  const mkSpeed = (mul: 0 | 1 | 2 | 4, label: string, aria: string, touch: string) => {
     const b = btn(label, () => {
       const sim = ui.sim(); const s = ui.state();
       if (!sim || !s) return;
       ui.audio().ui('click');
       if (mul === 0) { if (s.phase === 'paused') sim.resume(); else if (s.phase === 'running') sim.pause(); }
       else { sim.setSpeed(mul); if (s.phase === 'paused') sim.resume(); }
-    }, { class: 'rv-icon', aria });
+    }, { class: 'rv-icon' });
+    worded(b, 'aria-label', aria, touch);
     speedBtns.push({ mul, b });
     return b;
   };
   const speedEl = el('div', { class: 'rv-speed rv-panel', role: 'group', 'aria-label': 'Simulation speed' },
-    mkSpeed(0, '⏸', 'Pause or resume (Space)'), mkSpeed(1, '1×', 'Normal speed (1)'), mkSpeed(2, '2×', 'Double speed (2)'));
-  if (ui.isDev) speedEl.appendChild(mkSpeed(4, '4×', 'Quadruple speed (3, dev)'));
+    mkSpeed(0, '⏸', 'Pause or resume (Space)', 'Pause or resume'), mkSpeed(1, '1×', 'Normal speed (1)', 'Normal speed, 1×'), mkSpeed(2, '2×', 'Double speed (2)', 'Double speed, 2×'));
+  if (ui.isDev) speedEl.appendChild(mkSpeed(4, '4×', 'Quadruple speed (3, dev)', 'Quadruple speed, 4×'));
   const volume = createVolumePopover(ui);
-  const menuBtn = btn('Menu', () => { ui.audio().ui('open'); actions.openPause(); }, { aria: 'Open menu (Esc)' });
+  const menuBtn = worded(btn('Menu', () => { ui.audio().ui('open'); actions.openPause(); }), 'aria-label', 'Open menu (Esc)', 'Open menu');
   const tr = el('div', { class: 'rv-hud-tr' },
     el('div', { class: 'rv-deck-heading' },
       el('span', { class: 'rv-deck-kicker', text: 'Time controls' }),
@@ -219,13 +220,14 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
   // ---------- left rail: route panel (+ log) ----------
   const aheadV = el('b', { text: '0' });
   const rangeV = el('b', { text: '0' });
-  const railBtn = (icon: string, label: string, onClick: () => void, opts: { aria: string; cls?: string }) => {
-    const b = btn('', onClick, { class: 'rv-small rv-railbtn' + (opts.cls ? ' ' + opts.cls : ''), aria: opts.aria, title: opts.aria });
+  const railBtn = (icon: string, label: string, onClick: () => void, opts: { aria: string; touch?: string; cls?: string }) => {
+    const b = btn('', onClick, { class: 'rv-small rv-railbtn' + (opts.cls ? ' ' + opts.cls : '') });
+    for (const attr of ['aria-label', 'title'] as const) worded(b, attr, opts.aria, opts.touch ?? opts.aria);
     b.append(el('span', { class: 'rv-rb-ico', 'aria-hidden': 'true', text: icon }), el('span', { class: 'rv-rb-lbl', text: label }));
     return b;
   };
   const followBtn = railBtn('◎', 'Follow', () => { const v = ui.view(); if (!v) return; ui.audio().ui('click'); v.setFollow(!v.isFollowing()); }, { aria: 'Toggle camera follow' });
-  const reverseBtn = railBtn('◀', 'Reverse', () => actions.toggleReverse(), { aria: 'Reverse down the track (R)', cls: 'rv-reverse' });
+  const reverseBtn = railBtn('◀', 'Reverse', () => actions.toggleReverse(), { aria: 'Reverse down the track (R)', touch: 'Reverse down the track', cls: 'rv-reverse' });
   const logBtn = railBtn('≡', 'Log', () => { const on = !ui.settings().showLog; ui.audio().ui('click'); ui.app.settings.set({ showLog: on }); }, { aria: 'Toggle the event log feed' });
   let reversingShown = false;
   // current line: the edge behind the loco looked up in railLines ("Your track" on built rail)
@@ -254,9 +256,9 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       el('div', { class: 'rv-kv rv-range' }, el('span', { text: 'Plan range' }), el('span', null, rangeV, ' hex')),
       legendEl,
       el('div', { class: 'rv-route-btns' },
-        railBtn('↶', 'Undo', () => { const sim = ui.sim(); if (!sim) return; const r = sim.unplanLast(); ui.audio().ui(r.ok ? 'click' : 'error'); if (!r.ok && r.reason) ui.notify(r.reason, 'warn'); }, { aria: 'Undo last planned hex (Backspace)' }),
+        railBtn('↶', 'Undo', () => { const sim = ui.sim(); if (!sim) return; const r = sim.unplanLast(); ui.audio().ui(r.ok ? 'click' : 'error'); if (!r.ok && r.reason) ui.notify(r.reason, 'warn'); }, { aria: 'Undo last planned hex (Backspace)', touch: 'Undo last planned hex' }),
         railBtn('✕', 'Clear', () => { const sim = ui.sim(); if (!sim) return; ui.audio().ui('click'); sim.clearPlan(); }, { aria: 'Clear planned route' }),
-        railBtn('⌂', 'Center', () => { ui.audio().ui('click'); ui.view()?.centerOnTrain(); }, { aria: 'Center camera on train (F)' }),
+        railBtn('⌂', 'Center', () => { ui.audio().ui('click'); ui.view()?.centerOnTrain(); }, { aria: 'Center camera on train (F)', touch: 'Center camera on train' }),
         followBtn,
         reverseBtn,
         logBtn,
@@ -275,14 +277,14 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
   const stopIco = el('span', { class: 'rv-stop-ico', 'aria-hidden': 'true', text: '' });
   const stopText = el('div', { class: 'rv-stop-text', text: '' });
   const stopType = el('span', { class: 'rv-stop-type', text: '' });
-  const departBtn = withHotkey(btn('Depart now', () => { ui.audio().ui('confirm'); ui.sim()?.depart(); }, { class: 'rv-small rv-primary', aria: 'Depart the settlement now (X)' }), 'X');
+  const departBtn = withHotkey(worded(btn('Depart now', () => { ui.audio().ui('confirm'); ui.sim()?.depart(); }, { class: 'rv-small rv-primary' }), 'aria-label', 'Depart the settlement now (X)', 'Depart now'), 'X');
   const serviceBtn = btn('Service stop', () => {
     const sim = ui.sim(); if (sim) sim.setServiceHold(!sim.state.train.service);
   }, { class: 'rv-small', title: 'Hold departure to repair and reorder. World time continues.' });
   const repairLabel = el('span', { text: 'Repair to 80%' });
-  const repairBtn = withHotkey(btn('', () => {
+  const repairBtn = withHotkey(worded(btn('', () => {
     const sim = ui.sim(); if (sim) sim.setFieldRepair(!sim.state.train.service?.repairing);
-  }, { class: 'rv-small', aria: 'Toggle field repairs (P)' }), 'P');
+  }, { class: 'rv-small' }), 'aria-label', 'Toggle field repairs (P)', 'Repair to 80%'), 'P');
   repairBtn.prepend(repairLabel);
   const arrangeBtn = btn('Arrange cars', () => ui.selectCar(1), { class: 'rv-small', title: 'Choose a car and move it forward or backward. The locomotive stays first.' });
   const serviceCopy = el('span', { class: 'rv-service-copy' });
@@ -299,7 +301,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
     el('div', { class: 'rv-stop-main' }, stopIco, stopText, stopType, havenEl, serviceBtn, departBtn, inspectTrackBtn),
     serviceRow, pressureEl);
   stopEl.hidden = true;
-  const resumeBtn = btn('Resume journey', () => { ui.audio().ui('confirm'); ui.sim()?.resume(); }, { class: 'rv-small rv-primary', aria: 'Resume the journey (Space)' });
+  const resumeBtn = worded(btn('Resume journey', () => { ui.audio().ui('confirm'); ui.sim()?.resume(); }, { class: 'rv-small rv-primary' }), 'aria-label', 'Resume the journey (Space)', 'Resume journey');
   const pausedEl = el('div', { class: 'rv-paused-callout rv-panel', role: 'status', 'aria-label': 'Journey paused' },
     el('span', { class: 'rv-paused-icon', 'aria-hidden': 'true', text: 'Ⅱ' }),
     el('span', { class: 'rv-paused-copy' }, el('b', { text: 'Journey paused' }), el('span', { text: 'Time and threats are stopped.' })),
@@ -657,8 +659,8 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       if (mul === 0) {
         const paused = s.phase === 'paused';
         setText(b, paused ? '▶' : '⏸');
-        setAttr(b, 'aria-label', paused ? 'Resume journey (Space)' : 'Pause journey (Space)');
-        setAttr(b, 'title', paused ? 'Resume journey (Space)' : 'Pause journey (Space)');
+        const name = paused ? 'Resume journey' : 'Pause journey';
+        for (const attr of ['aria-label', 'title'] as const) worded(b, attr, `${name} (Space)`, name);
       }
     }
   }
@@ -729,8 +731,8 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
       setText(reverseBtn.querySelector('.rv-rb-ico'), rev ? '■' : '◀');
       toggleClass(reverseBtn, 'rv-reversing', rev);
       setAttr(reverseBtn, 'aria-pressed', rev ? 'true' : 'false');
-      setAttr(reverseBtn, 'aria-label', rev ? 'Stop reversing (R)' : 'Reverse down the track (R)');
-      setAttr(reverseBtn, 'title', rev ? 'Stop reversing (R)' : 'Reverse down the track (R)');
+      const name = rev ? 'Stop reversing' : 'Reverse down the track';
+      for (const attr of ['aria-label', 'title'] as const) worded(reverseBtn, attr, `${name} (R)`, name);
       if (!isReduced()) gsap.fromTo(reverseBtn, { scale: 1.12 }, { scale: 1, duration: 0.35, ease: 'back.out(2)', clearProps: 'transform' });
     }
     const canRev = s.phase === 'running' || s.phase === 'paused';
@@ -863,6 +865,7 @@ export function createHud(ui: UiShared, actions: { openPause(): void; toggleReve
     show(serviceRow, held);
     setText(serviceCopy, serviceText);
     setText(repairLabel, repairing ? 'Stop repairs' : 'Repair to 80%');
+    worded(repairBtn, 'aria-label', 'Toggle field repairs (P)', repairLabel.textContent ?? '');
     setAttr(repairBtn, 'aria-pressed', String(repairing));
     repairBtn.disabled = !repairing && (!target || t.resources.scrap <= 0);
     arrangeBtn.disabled = t.cars.length < 2;

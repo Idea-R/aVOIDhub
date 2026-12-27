@@ -1,5 +1,6 @@
 /** Speaker button + volume popover (master / music / effects / ambience / interface + mute). */
 import { el, btn } from './dom';
+import { worded } from './shortcuts';
 import type { UiShared } from './shared';
 import type { Settings } from '../core/types';
 import { gsap, D } from './motion';
@@ -54,10 +55,10 @@ export function createVolumePopover(ui: UiShared): VolumePopover {
   const pop = el('div', { class: 'rv-volpop rv-panel', role: 'dialog', 'aria-label': 'Volume' },
     el('div', { class: 'rv-label', text: 'Volume' }),
     ...sliders.map(s => s.wrap),
-    el('label', { class: 'rv-vol-mute' }, mute, el('span', { text: 'Mute all' }), el('kbd', { text: 'M' })),
+    el('label', { class: 'rv-vol-mute' }, mute, el('span', { text: 'Mute all' }), el('kbd', { class: 'rv-for-keys', text: 'M' })),
   );
   pop.hidden = true;
-  const button = btn('', () => { if (pop.hidden) open(); else close(); }, { class: 'rv-icon rv-speaker', aria: 'Volume (M mutes)', title: 'Volume' });
+  const button = worded(btn('', () => { if (pop.hidden) open(); else close(); }, { class: 'rv-icon rv-speaker', title: 'Volume' }), 'aria-label', 'Volume (M mutes)', 'Volume');
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-expanded', 'false');
 
