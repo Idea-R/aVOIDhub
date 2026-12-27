@@ -9,7 +9,7 @@ import { SPECIALS } from '../sim/expedition';
 import { EXPEDITION } from '../core/config';
 import { D, rowsIn, shake } from './motion';
 import { crewPortrait } from './crewArt';
-import { commandKey, hint, withHotkey } from './shortcuts';
+import { commandKey, hint, withHotkey, worded } from './shortcuts';
 import brassFrame from '/art/ui/expedition-brass-frame-v2.webp?url&inline';
 
 export interface CrewPicker { el: HTMLElement; open(): void; gamepad(button: number): boolean }
@@ -53,7 +53,7 @@ export function createCrewPicker(ui: UiShared, hooks: { onCancel(): void }): Cre
       return { crew: c, el: row, locked };
     });
     countEl = el('span', { class: 'rv-cp-count' });
-    startBtn = btn('Start expedition', () => start(), { class: 'rv-primary', aria: 'Start the expedition (Enter)' });
+    startBtn = worded(btn('Start expedition', () => start(), { class: 'rv-primary' }), 'aria-label', 'Start the expedition (Enter)', 'Start expedition');
     withHotkey(startBtn, 'C');
     startBtn.dataset.autofocus = '';
     box.replaceChildren(
@@ -61,7 +61,7 @@ export function createCrewPicker(ui: UiShared, hooks: { onCancel(): void }): Cre
       el('h2', { text: 'Who goes?' }),
       el('p', { class: 'rv-crewpick-lead', text: `Pick up to ${EXPEDITION.maxCrew}. Each round costs ${EXPEDITION.voidSecondsPerRound}s of Void travel, with a one-round minimum once you start. Wounded crew (20 HP or less) stay aboard.` }),
       el('div', { class: 'rv-crewpick-list rv-rows', role: 'group', 'aria-label': 'Crew' }, ...rows.map(r => r.el)),
-      el('div', { class: 'rv-actions rv-crewpick-actions' }, countEl, startBtn, withHotkey(btn('Cancel', () => cancel(), { aria: 'Cancel (Esc)' }), 'Escape')),
+      el('div', { class: 'rv-actions rv-crewpick-actions' }, countEl, startBtn, withHotkey(worded(btn('Cancel', () => cancel()), 'aria-label', 'Cancel (Esc)', 'Cancel'), 'Escape')),
       el('div', { class: 'rv-hint' }, hint('1–9 choose crew · C start · Enter confirm focused choice · Esc cancel', 'Tap crew to choose them, then Start expedition.')),
     );
     sync();

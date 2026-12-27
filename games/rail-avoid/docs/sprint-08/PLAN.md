@@ -37,11 +37,18 @@ the gates below pass. Merging and publishing remain Shane's decision.
 - **Notice IDs:** the Iron Wagon and out-of-coal notices are recognised by a typed ID instead of their wording.
 - **Banners on phones:** event and expedition banners no longer cover Route. On short screens a banner waits for messages to clear; in four saved runs it appeared after about 7 s and was interrupted at most once.
 
+## Round 4 results
+
+- **Messages on phones:** messages no longer lie over an open drawer, the train or the Depart bar. Where there is no free space they lie over the supply figures for a few seconds and take turns, warnings first, so ordinary news can arrive 5-10 s late.
+- **Tutorial card on phones:** the card no longer covers Close train or Depart. It gets tighter, then scrolls, and steps aside while a drawer leaves it no room.
+- **Touch labels:** on touch, names read by screen readers and on-screen hints no longer mention keyboard keys. Keyboard wording is unchanged on desktop. No real screen reader has been used yet.
+
 ## Later rounds, in order
 
 1. Spike Captain difficulty, art, placement and frequency, after a playtest.
-2. Phone overlaps still open: messages lie over an open Route drawer, and the tutorial card can cover Close train or Depart on short screens.
-3. Screen-reader labels still name keyboard keys on touch.
+2. At 320x568 with Large text, a paused stop with the train open pushes the dock up over the top bar and hides Resume journey. Phones on their side have a similar overlap with the stop bar.
+3. At 320x568, opening the train during the route choice covers some route stops.
+4. A pass with a real screen reader and a real phone.
 
 ## Rules
 

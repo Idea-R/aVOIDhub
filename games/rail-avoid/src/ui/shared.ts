@@ -4,6 +4,7 @@ import type { SimApi } from '../sim/api';
 import type { SimState, Settings } from '../core/types';
 import { el, btn, focusables, show } from './dom';
 import { gsap, D, isReduced, popIn, rowsIn } from './motion';
+import { isCramped, type Room } from './layout';
 
 export type PanelName = 'title' | 'settings' | 'howto' | 'pause' | 'shop' | 'event' | 'results' | 'confirm' | 'inspector' | 'gamepad' | 'relic' | 'crewpick' | 'expedition';
 
@@ -34,6 +35,7 @@ export type AudioCue = 'windup' | 'perfect' | 'good' | 'miss' | 'block' | 'block
   | 'open_whistle' | 'open_ticks' | 'open_ticks_stop' | 'open_tone1' | 'open_tone2' | 'open_tone3' | 'open_drone' | 'open_sting' | 'open_stop';
 
 export type NotifyKind = 'info' | 'warn' | 'good' | 'bad';
+interface Toast { el: HTMLElement; text: HTMLElement; w?: Warning; /** Who goes first where room is short: warnings, then bad news, then the rest. */ rank: number; left: number; until: number; timer: number; waiting: boolean }
 
 /** A warning the player must get the chance to read. `current` is asked again before every showing, so it never arrives stale. */
 export interface Warning {
@@ -223,7 +225,11 @@ export class UiShared {
   onSelectCar(l: (i: number) => void): void { this.selectListeners.push(l); }
 
   // ---- toasts ----
-  private toastGroups = new Map<string, { el: HTMLElement; text: HTMLElement; at: number; timer: number }>();
+  private toastGroups = new Map<string, { t: Toast; at: number }>();
+  /** Every toast on the page, oldest first. On a small screen some may be waiting for room, with their time stopped. */
+  private toasts: Toast[] = [];
+  private toastRev = 0;
+  private placedSig = '';
   /**
    * Quiet toasts: at most 3 visible; a `group` key coalesces follow-ups (e.g. everything that happens at one
    * settlement) into extra lines of the toast created within the last 2.5 s instead of a new card.
@@ -232,46 +238,103 @@ export class UiShared {
     const now = performance.now();
     if (group) {
       const g = this.toastGroups.get(group);
-      if (g && g.el.isConnected && now - g.at < 2500) {
-        g.text.appendChild(el('span', { class: 'rv-toast-more rv-k-' + kind, text }));
-        window.clearTimeout(g.timer);
-        g.timer = this.scheduleToastOut(g.el, ttl);
-        if (!isReduced()) gsap.fromTo(g.text.lastElementChild, { opacity: 0 }, { opacity: 1, duration: 0.2 });
+      // the narrow slot over the supply figures has no room for a toast that grows: there each line is its own
+      if (g && g.t.el.isConnected && now - g.at < 2500 && !this.noticeRail.classList.contains('rv-on-deck')) {
+        g.t.text.appendChild(el('span', { class: 'rv-toast-more rv-k-' + kind, text }));
+        g.t.left = ttl; this.toastRev++;
+        if (!g.t.waiting) this.runToast(g.t);
+        if (!isReduced()) gsap.fromTo(g.t.text.lastElementChild, { opacity: 0 }, { opacity: 1, duration: 0.2 });
         return;
       }
     }
-    const { t, textEl } = this.addToast(text, kind);
-    const timer = this.scheduleToastOut(t, ttl);
-    if (group) this.toastGroups.set(group, { el: t, text: textEl, at: now, timer });
+    const t = this.addToast(text, kind, ttl);
+    if (group) this.toastGroups.set(group, { t, at: now });
   }
-  private addToast(text: string, kind: NotifyKind): { t: HTMLElement; textEl: HTMLElement } {
+  private addToast(text: string, kind: NotifyKind, ttl: number, w?: Warning): Toast {
     const ICON: Record<NotifyKind, string> = { info: 'ℹ', warn: '⚠', good: '✓', bad: '✕' };
     const textEl = el('span', { class: 'rv-toast-text', text });
-    const t = el('div', { class: 'rv-toast rv-panel rv-k-' + kind }, el('span', { class: 'rv-toast-ico', 'aria-hidden': 'true', text: ICON[kind] }), textEl);
-    this.toastsEl.appendChild(t);
-    // Oldest first, but small news makes way before a warning does.
-    const warnings = new Set(Array.from(this.shownWarnings.values(), w => w.el));
-    while (this.toastsEl.children.length > 3) {
-      const all = Array.from(this.toastsEl.children) as HTMLElement[];
-      (all.find(n => n !== t && !warnings.has(n)) ?? all[0]).remove();
+    const box = el('div', { class: 'rv-toast rv-panel rv-k-' + kind }, el('span', { class: 'rv-toast-ico', 'aria-hidden': 'true', text: ICON[kind] }), textEl);
+    const t: Toast = { el: box, text: textEl, w, rank: w ? 2 : kind === 'warn' || kind === 'bad' ? 1 : 0, left: ttl, until: 0, timer: 0, waiting: false };
+    this.toastsEl.appendChild(box);
+    this.toasts = this.toasts.filter(x => x.el.isConnected);
+    // Oldest first, but small news makes way before a warning does. Where toasts take turns, more of them may be in line.
+    const max = isCramped() ? 6 : 3;
+    while (this.toasts.length >= max) {
+      const plain = this.toasts.filter(x => !x.w);
+      this.dropToast(plain.find(x => !x.waiting) ?? plain[0] ?? this.toasts[0]);
     }
+    this.toasts.push(t); this.toastRev++;
     this.root.classList.add('rv-has-toasts');
-    gsap.fromTo(t, { opacity: 0 }, { opacity: 1, duration: D(0.2), clearProps: 'opacity' });
-    return { t, textEl };
+    gsap.fromTo(box, { opacity: 0 }, { opacity: 1, duration: D(0.2), clearProps: 'opacity' });
+    this.runToast(t);
+    return t;
   }
-  private scheduleToastOut(t: HTMLElement, ttl: number): number {
-    const gone = () => { t.remove(); if (!this.toastsEl.children.length) this.root.classList.remove('rv-has-toasts'); };
-    return window.setTimeout(() => {
-      if (!t.isConnected) return;
-      if (isReduced()) { gone(); return; }
-      gsap.to(t, { opacity: 0, duration: 0.2, onComplete: gone });
-    }, ttl);
+  private dropToast(t: Toast): void {
+    window.clearTimeout(t.timer);
+    gsap.killTweensOf(t.el);
+    t.el.remove();
+    this.toasts = this.toasts.filter(x => x !== t); this.toastRev++;
+    if (this.toastsEl.children.length) return;
+    this.root.classList.remove('rv-has-toasts');
+    // the lane is a banner's again
+    this.noticeRail.classList.remove('rv-on-deck');
+    Object.assign(this.noticeRail.style, { top: '', right: '', width: '' });
+  }
+  private runToast(t: Toast): void {
+    window.clearTimeout(t.timer);
+    t.until = performance.now() + t.left;
+    t.timer = window.setTimeout(() => {
+      if (!t.el.isConnected) return;
+      if (isReduced()) this.dropToast(t);
+      else gsap.to(t.el, { opacity: 0, duration: 0.2, onComplete: () => this.dropToast(t) });
+    }, t.left);
+  }
+  /**
+   * Told every frame where a small screen has room (null on a large one). Toasts keep off open drawers, the train and the
+   * Depart bar: they use the free lane, or failing that lie over the supply figures. Those that do not fit wait their turn
+   * with their time stopped, warnings first.
+   */
+  placeNotices(measure: () => Room | null): void {
+    if (!this.toasts.length || this.noticesCovered) return;
+    const room = measure(), rail = this.noticeRail, banner = rail.querySelector<HTMLElement>('.rv-announce-layer')?.offsetHeight ?? 0;
+    const sig = room ? [this.toastRev, banner, ...Object.values(room.lane ?? {}), ...Object.values(room.deck)].map(Math.round).join() : 'large' + this.toastRev; // turned on its side, a tablet may still have some waiting
+    if (sig === this.placedSig) return;
+    this.placedSig = sig;
+    const lie = (deck: boolean): void => {
+      rail.classList.toggle('rv-on-deck', deck);
+      const box = !room ? null : deck ? room.deck : room.lane;
+      const width = box ? box.right - box.left : 0;
+      Object.assign(rail.style, {
+        top: deck && box ? box.top + 'px' : '',
+        right: deck && box ? window.innerWidth - box.right + 'px' : '',
+        width: box && (deck || room?.drawer) ? Math.min(window.innerWidth > 600 ? 400 : width, width) + 'px' : '',
+      });
+    };
+    const line = [...this.toasts].sort((a, b) => b.rank - a.rank);
+    const height = (t: Toast) => t.el.offsetHeight + 6;
+    lie(false);
+    let free = Infinity;
+    if (room) {
+      free = room.lane ? room.lane.bottom - this.toastsEl.getBoundingClientRect().top : 0;
+      if (height(line[0]) > free && !banner) { lie(true); free = room.deck.bottom - room.deck.top + 6; }
+    }
+    let fits = true;
+    line.forEach((t, i) => {
+      free -= height(t);
+      fits = i === 0 || (fits && i < 3 && free >= 0);
+      if (fits === !t.waiting) return;
+      t.waiting = !fits;
+      t.el.classList.toggle('rv-waiting', t.waiting);
+      if (t.waiting) { window.clearTimeout(t.timer); t.left = Math.max(2500, t.until - performance.now()); }
+      else if (t.w && !t.w.current()) this.dropToast(t);
+      else this.runToast(t);
+    });
   }
 
   // ---- warnings that wait to be seen ----
   private noticesCovered = false;
   private waitingWarnings: Warning[] = [];
-  private shownWarnings = new Map<string, { w: Warning; el: HTMLElement; until: number; timer: number }>();
+  private shownWarnings = new Map<string, Toast>();
   /** Shown now if the notice lane is in view, otherwise as soon as it is and only if still true. */
   warn(w: Warning): void {
     this.takeDownWarning(w.key);
@@ -283,10 +346,11 @@ export class UiShared {
     if (this.noticesCovered === on) return;
     this.noticesCovered = on;
     if (on) {
-      for (const [key, { w, until }] of Array.from(this.shownWarnings)) {
-        const left = until - performance.now();
+      for (const [key, t] of Array.from(this.shownWarnings)) {
+        // one that a crowd pushed off the page still has its time to come
+        const left = t.waiting ? t.left : t.until - performance.now();
         this.takeDownWarning(key);
-        if (left > 1000) this.queueWarning({ ...w, ttl: Math.max(3000, left) }); // interrupted mid-read
+        if (left > 1000) this.queueWarning({ ...t.w!, ttl: Math.max(3000, left) }); // interrupted mid-read
       }
       return;
     }
@@ -305,18 +369,13 @@ export class UiShared {
     }
   }
   private showWarning(w: Warning): void {
-    const ttl = w.ttl ?? 6000;
-    const { t } = this.addToast(w.text, w.kind);
-    this.shownWarnings.set(w.key, { w, el: t, until: performance.now() + ttl, timer: this.scheduleToastOut(t, ttl) });
+    this.shownWarnings.set(w.key, this.addToast(w.text, w.kind, w.ttl ?? 6000, w));
   }
   private takeDownWarning(key: string): void {
     const shown = this.shownWarnings.get(key);
     if (!shown) return;
     this.shownWarnings.delete(key);
-    window.clearTimeout(shown.timer);
-    gsap.killTweensOf(shown.el);
-    shown.el.remove();
-    if (!this.toastsEl.children.length) this.root.classList.remove('rv-has-toasts');
+    this.dropToast(shown);
   }
 
   // ---- confirm ----

@@ -6,7 +6,7 @@ import { CAR_DEFS } from '../core/cars';
 import { TRAIN } from '../core/config';
 import { levelOf, levelPips, levelEffect, hasUpgrades, carUpgradeCost, upgradeApi, MAX_LEVEL, ROMAN } from './levels';
 import { crewPortrait } from './crewArt';
-import { say } from './shortcuts';
+import { hint, say, worded } from './shortcuts';
 import { carArtFor } from './carArt';
 import { guardDamage } from '../core/guards';
 import { fieldRepairTarget } from '../sim/service';
@@ -255,7 +255,7 @@ export function createInspector(ui: UiShared): Inspector {
       const ok = simA.canShop() ? simA.repairCar(i) : simA.setFieldRepair(!simA.state.train.service?.repairing);
       ui.audio().ui(ok ? 'confirm' : 'error');
       if (!ok) ui.notify('Need a staffed stop, scrap, and a hull below the repair limit.', 'warn');
-    }, { class: 'rv-small', aria: canShop ? 'Repair this car' : 'Toggle field repairs for the train (P)' });
+    }, { class: 'rv-small', aria: canShop ? 'Repair this car' : undefined });
     const sellBtn = btn('Sell', async () => {
       const simA = ui.sim(); if (!simA) return;
       if (await confirmTrainChange(ui, { title: 'Sell car', text: `Sell the ${def.name}? Cargo and passengers aboard it are lost.`, yes: 'Sell', danger: true }, () => ({ kind: 'sell', index: carIndexOf(simA.state, car) }))) {
@@ -296,10 +296,10 @@ export function createInspector(ui: UiShared): Inspector {
       withTrainPreview(ui, up, `Upgrade ${def.name}`, () => ({ kind: 'upgrade', index: i }));
       upgradeBtns.push(up);
     }
-    foot.replaceChildren(repairBtn, ...upgradeBtns, sellBtn, leftBtn, rightBtn, detachBtn, btn('Close', () => { ui.audio().ui('close'); ui.selectCar(-1); }, { class: 'rv-small', aria: 'Close inspector (T)' }));
-    if (!canShop) foot.appendChild(el('div', { class: 'rv-hint', text: canReorder
-      ? say('Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.', 'Reorder here. Field repairs hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Tap Depart now to leave.')
-      : 'Staffed stops: reorder and repair slowly to 80%. Yards: instant full repair, upgrades and trading.' }));
+    foot.replaceChildren(repairBtn, ...upgradeBtns, sellBtn, leftBtn, rightBtn, detachBtn, worded(btn('Close', () => { ui.audio().ui('close'); ui.selectCar(-1); }, { class: 'rv-small' }), 'aria-label', 'Close inspector (T)', 'Close inspector'));
+    if (!canShop) foot.appendChild(el('div', { class: 'rv-hint' }, canReorder
+      ? hint('Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.', 'Reorder here. Field repairs hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Tap Depart now to leave.')
+      : 'Staffed stops: reorder and repair slowly to 80%. Yards: instant full repair, upgrades and trading.'));
 
     dyn = { hpText, hpFill, heatText, heatFill, powerText, ammoText, paxText, boardText, statusText, heroStatus, guardText, repairBtn, sellBtn, leftBtn, rightBtn, detachBtn, crewHp };
   }
@@ -347,7 +347,9 @@ export function createInspector(ui: UiShared): Inspector {
     const canShop = !!sim && sim.canShop();
     const cost = repairCost(car);
     const repairing = !!s.train.service?.repairing;
-    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : (repairing ? 'Stop field repairs' : 'Field repair fleet') + say(' (P)', ''));
+    const field = repairing ? 'Stop field repairs' : 'Field repair fleet';
+    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : field + say(' (P)', ''));
+    if (!canShop) worded(dyn.repairBtn, 'aria-label', 'Toggle field repairs for the train (P)', field);
     dyn.repairBtn.title = canShop ? 'Instant repair for this car' : 'Slowly repair the weakest cars to 80%; 1 scrap / 8 HP. World time continues.';
     dyn.repairBtn.disabled = canShop ? cost <= 0 || s.train.resources.scrap < 1 : !sim?.canService() || (!repairing && (!fieldRepairTarget(s) || s.train.resources.scrap <= 0));
     for (const c of dyn.crewHp) {

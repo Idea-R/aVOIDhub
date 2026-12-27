@@ -10,7 +10,7 @@
 import { el, btn, hexColor } from './dom';
 import type { UiShared } from './shared';
 import { gsap, D, isReduced } from './motion';
-import { hint } from './shortcuts';
+import { hint, worded } from './shortcuts';
 import { LINE_COLORS } from '../core/config';
 
 export interface CineDetail { phase: 'start' | 'card' | 'end'; name: string; title?: string; subtitle?: string }
@@ -52,7 +52,7 @@ export function createCinematic(ui: UiShared, hooks: CineHooks): Cinematic {
   const wm = el('div', { class: 'rv-cine-wm' }, wordmark, tagline);
   const bloom = el('div', { class: 'rv-cine-bloom', 'aria-hidden': 'true' });
   const card = el('div', { class: 'rv-cine-card', 'aria-live': 'polite' }, tag, titleEl, rule, sub, swatches, wm);
-  const skip = btn('Skip ▸', () => doSkip(), { class: 'rv-small rv-cine-skip', aria: 'Skip cinematic (Esc)' });
+  const skip = worded(btn('Skip ▸', () => doSkip(), { class: 'rv-small rv-cine-skip' }), 'aria-label', 'Skip cinematic (Esc)', 'Skip cinematic');
   const root = el('div', { class: 'rv-cine' }, top, bottom, bloom, card, skip);
   root.hidden = true;
   swatches.hidden = true; wm.hidden = true;
