@@ -373,7 +373,7 @@ export function updateMovement(ctx: SimContext, onEnterTile: (col: number, row: 
   if (t.resources.coal >= coalNeed) { t.resources.coal -= coalNeed; t.burningScrap = false; }
   else if (t.resources.scrap >= coalNeed * TRAIN.scrapBurnRatio) {
     t.resources.coal = 0; t.resources.scrap -= coalNeed * TRAIN.scrapBurnRatio;
-    if (!t.burningScrap) { t.burningScrap = true; log(state, 'Out of coal: burning scrap to keep moving', 'warn'); ctx.bus.defer('ui:notify', { text: 'Out of coal — burning scrap', kind: 'warn' }); }
+    if (!t.burningScrap) { t.burningScrap = true; log(state, 'Out of coal: burning scrap to keep moving', 'warn'); ctx.bus.defer('ui:notify', { text: 'Out of coal — burning scrap', kind: 'warn', id: 'burning_scrap' }); }
   } else { t.resources.coal = 0; t.burningScrap = false; }
   t.distanceTravelled += hexes;
   // advance along the polyline

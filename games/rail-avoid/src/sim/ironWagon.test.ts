@@ -1,20 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EventBus } from '../core/events';
+import { EventBus, type GameEvents } from '../core/events';
 import { REGION_W } from '../core/config';
 import type { SimContext } from './api';
 import { createSim } from './sim';
 import { initBoss, updateBosses } from './bosses';
+import { updateMovement } from './train';
 
 const TRIGGER = 2 * REGION_W - 3;
 const ROW = 12;
 
-// One generated world for the whole file; only the boss module runs, with the locomotive placed by column.
+// One generated world for the whole file; only the module under test runs, with the locomotive placed by column.
 const bus = new EventBus();
 const sim = createSim(7, bus);
 const ctx = (sim as unknown as { ctx: SimContext }).ctx;
-let notices: Array<{ text: string; kind: string }> = [];
+let notices: Array<GameEvents['ui:notify']> = [];
 let spawned = 0;
-bus.on('ui:notify', e => { if (e.text.includes('Iron Wagon')) notices.push(e); });
+// the UI knows this notice by its id alone, so the tests do too
+bus.on('ui:notify', e => { if (e.id === 'iron_wagon') notices.push(e); });
 bus.on('boss:spawn', () => { spawned++; });
 
 function at(col: number): void {
@@ -41,6 +43,7 @@ describe('Iron Wagon advance notice', () => {
     }
     expect(notices).toHaveLength(1);
     expect(notices[0].kind).toBe('warn');
+    expect(notices[0].text).toMatch(/Iron Wagon/);
     expect(notices[0].text).toMatch(/repair/i);
     expect(notices[0].text).toMatch(/cannon/i);
     expect(TRIGGER - noticeCol).toBeGreaterThanOrEqual(30);
@@ -55,6 +58,7 @@ describe('Iron Wagon advance notice', () => {
     at(TRIGGER - 5); at(REGION_W); at(TRIGGER - 5);
     expect(notices).toHaveLength(1);
     const save = sim.serialize();
+    expect(save).not.toContain('iron_wagon'); // the notice itself is never part of a save
     sim.state.boss = initBoss();
     expect(sim.restore(save)).toBe(true);
     at(TRIGGER - 4);
@@ -75,5 +79,20 @@ describe('Iron Wagon advance notice', () => {
     expect(JSON.stringify(ctx.rng.combat)).toBe(before);
     ctx.rng.combat.next();
     expect(JSON.stringify(ctx.rng.combat)).not.toBe(before);
+  });
+});
+
+describe('burning scrap notice', () => {
+  it('carries its id, once per shortage', () => {
+    const sent: Array<GameEvents['ui:notify']> = [];
+    const off = bus.on('ui:notify', e => { sent.push(e); });
+    const t = sim.state.train;
+    sim.state.route.path = [[10, ROW], [11, ROW], [12, ROW]];
+    Object.assign(t, { routeIndex: 0, progress: 0, stopped: false, stopReason: 'none', speed: 0.5, burningScrap: false });
+    t.resources.coal = 0; t.resources.scrap = 50;
+    for (let i = 0; i < 3; i++) { updateMovement(ctx, () => {}); bus.flush(); }
+    off();
+    expect(t.burningScrap).toBe(true);
+    expect(sent).toEqual([{ text: 'Out of coal — burning scrap', kind: 'warn', id: 'burning_scrap' }]);
   });
 });

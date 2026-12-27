@@ -9,7 +9,7 @@ import { brotliDecompressSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decide } from '../../verify/balance/player';
 import { EventBus } from '../core/events';
-import { REGION_W } from '../core/config';
+import { LOOT, REGION_W, SCORE } from '../core/config';
 import type { SimApi } from './api';
 import { createSim } from './sim';
 
@@ -108,7 +108,7 @@ describe.each(Object.keys(SAVES).filter(n => !ENDED.test(n)))('old save: %s', na
     playOn(sim, 60);
     check();
     expect(seen.notices).toBeLessThanOrEqual(1);
-    if (sim.state.phase !== 'defeat') expect(sim.state.time - from).toBeGreaterThanOrEqual(60 - 1e-6);
+    if (!['defeat', 'victory'].includes(sim.state.phase)) expect(sim.state.time - from).toBeGreaterThanOrEqual(60 - 1e-6);
     // and the run it became is itself a good save
     expect(sim.restore(sim.serialize())).toBe(true);
     expect(errors).not.toHaveBeenCalled();
@@ -207,6 +207,128 @@ describe('the Iron Wagon in old saves', () => {
     playOn(sim, 20);
     check();
     expect(seen.bossesKilled).toEqual(['boss_wagon']);
+  });
+});
+
+describe('the Brood Mother and the Void Maw in old saves', () => {
+  const FIGHTS = names(/^(brood|maw)-fight/);
+  const typeOf = (name: string) => (name.startsWith('brood') ? 'boss_brood' : 'boss_maw');
+  const bossOf = (sim: SimApi) => sim.state.enemies.find(e => e.id === sim.state.boss.enemyId)!;
+  const record = (sim: SimApi, type: string) => ({
+    listed: sim.state.boss.defeated.filter(b => b === type).length, killed: sim.state.stats.kills[type] ?? 0, beaten: sim.state.stats.bossesDefeated, open: sim.state.boss.gateOpen,
+  });
+
+  /** One run across any number of page reloads: each reload is a new sim and bus, and the counts carry on. */
+  function session(name: string) {
+    const count = { spawned: 0, died: 0, bossMarks: 0, relicOffers: 0, gates: 0, victories: 0 };
+    const open = (json: string) => {
+      const { sim, bus } = load(json), w = watch(sim, bus);
+      bus.on('boss:spawn', () => { count.spawned++; });
+      bus.on('boss:died', () => { count.died++; });
+      bus.on('marks:change', e => { if (e.why === 'boss') count.bossMarks += e.delta; });
+      bus.on('relic:offer', e => { if (e.source === 'elite') count.relicOffers++; });
+      bus.on('gate:open', () => { count.gates++; });
+      bus.on('run:victory', () => { count.victories++; });
+      return { sim, check: w.check };
+    };
+    const run = { count, ...open(SAVES[name]), reload(times = 1) {
+      for (let i = 0; i < times; i++) {
+        run.check();
+        const json = run.sim.serialize();
+        Object.assign(run, open(json));
+        const again = run.sim.serialize(), from = json.indexOf('"state"');
+        if (again.slice(again.indexOf('"state"')) !== json.slice(from)) expect(differences(JSON.parse(json).state, plain(run.sim.state))).toEqual([]);
+      }
+    } };
+    return run;
+  }
+  /** Finish the boss through the game's own damage code, so the kill pays exactly as it does in play. */
+  const burnDown = (sim: SimApi) => { Object.assign(bossOf(sim), { hp: .01, burning: 5 }); sim.update(.05); };
+
+  it('covers both fights from start to finish', () => {
+    expect(FIGHTS).toEqual(['brood-fight', 'brood-fight-plates', 'brood-fight-late', 'maw-fight', 'maw-fight-pull', 'maw-fight-late']);
+    expect(FIGHTS.map(n => JSON.parse(SAVES[n]).state.boss.phase)).toEqual([0, 1, 2, 0, 1, 2]);
+  });
+
+  it.each(FIGHTS)('%s goes on with the same boss across repeated reloads', name => {
+    const run = session(name), { id, hp, phase, extra } = plain(bossOf(run.sim));
+    expect(bossOf(run.sim).type).toBe(typeOf(name));
+    for (let i = 0; i < 2 && run.sim.state.boss.active && run.sim.state.phase !== 'defeat'; i++) {
+      run.reload(2);
+      const boss = bossOf(run.sim);
+      expect(boss.id).toBe(id);
+      expect(boss.hp).toBeLessThanOrEqual(hp);
+      expect(boss.phase).toBeGreaterThanOrEqual(phase);
+      expect(boss.extra).toMatchObject({ ...(extra.bulletMul && { bulletMul: extra.bulletMul }), ...(extra.dmgMul && { dmgMul: extra.dmgMul }) });
+      expect(run.sim.state.enemies.filter(e => e.type === typeOf(name))).toHaveLength(1);
+      playOn(run.sim, 3, () => !run.sim.state.boss.active);
+    }
+    run.check();
+    expect(run.count.spawned).toBe(0);
+  });
+
+  it.each(FIGHTS)('%s pays and records the kill once, however often it is reloaded', name => {
+    const run = session(name), type = typeOf(name), before = record(run.sim, type);
+    expect(before).toMatchObject({ listed: 0, killed: 0, open: false });
+    run.reload();
+    playOn(run.sim, 1);
+    run.reload();
+    const { score } = run.sim.state.stats;
+    burnDown(run.sim);
+    const after = { listed: 1, killed: 1, beaten: before.beaten + 1, open: type === 'boss_maw' };
+    const paid = { spawned: 0, died: 1, bossMarks: LOOT.bossMarks, relicOffers: 1, gates: type === 'boss_maw' ? 1 : 0, victories: 0 };
+    expect(record(run.sim, type)).toEqual(after);
+    expect(run.count).toEqual(paid);
+    expect(run.sim.state.stats.score).toBeGreaterThanOrEqual(score + SCORE.boss + SCORE.kill);
+    // the tab is closed with the relics still on offer, then again right after choosing
+    run.reload();
+    expect(run.sim.state.phase).toBe('relic');
+    expect(run.sim.chooseRelic(0)).toBe(true);
+    expect(run.sim.chooseRelic(0)).toBe(false);
+    run.reload();
+    // Early in both fights the train is still where that boss appears: only the record of the kill keeps it away.
+    playOn(run.sim, 2);
+    run.check();
+    expect(record(run.sim, type)).toEqual(after);
+    expect({ ...run.count, victories: 0 }).toEqual(paid);
+  });
+
+  it.each(names(/^(brood|maw)-relic-choice$/))('%s gives one relic and does not pay for the dead boss again', name => {
+    const run = session(name), type = typeOf(name), before = record(run.sim, type), { marks, relics } = plain(run.sim.state.train);
+    expect(before).toMatchObject({ listed: 1, killed: 1, open: type === 'boss_maw' });
+    expect(run.sim.state.enemies.filter(e => e.type === type).map(e => e.state)).toEqual(['dead']);
+    const { options } = plain(run.sim.state.pendingRelicChoice);
+    run.reload(2);
+    expect(run.sim.state.pendingRelicChoice!.options).toEqual(options);
+    expect(run.sim.chooseRelic(0)).toBe(true);
+    expect(run.sim.chooseRelic(0)).toBe(false);
+    run.reload();
+    expect(run.sim.state.train.relics).toEqual([...relics, options[0]]);
+    expect(run.sim.state.train.marks).toBe(marks);
+    playOn(run.sim, 1);
+    run.reload();
+    expect(run.sim.state.enemies.some(e => e.type === type)).toBe(false);
+    expect(record(run.sim, type)).toEqual(before);
+    expect(run.count).toEqual({ spawned: 0, died: 0, bossMarks: 0, relicOffers: 0, gates: 0, victories: 0 });
+  });
+
+  // The played train in maw-fight has no weapon that hurts the Maw, so only its kill is checked above.
+  it.each(FIGHTS.filter(n => n !== 'maw-fight'))('%s can be won with the weapons it was saved with', name => {
+    const run = session(name), type = typeOf(name);
+    for (let i = 0; i < 15 && run.sim.state.boss.active && run.sim.state.phase !== 'defeat'; i++) { playOn(run.sim, 10, () => !run.sim.state.boss.active); run.reload(); }
+    expect(run.sim.state.phase).not.toBe('defeat');
+    expect(record(run.sim, type)).toMatchObject({ listed: 1, killed: 1, open: type === 'boss_maw' });
+    expect(run.count).toMatchObject({ spawned: 0, died: 1, bossMarks: LOOT.bossMarks });
+  });
+
+  it('maw-gate-open still leads out through the gate, once', () => {
+    const run = session('maw-gate-open');
+    run.reload(2);
+    playOn(run.sim, 60, () => run.sim.state.phase === 'victory');
+    expect(run.sim.state.phase).toBe('victory');
+    playOn(run.sim, 5);
+    run.check();
+    expect(run.count).toMatchObject({ spawned: 0, died: 0, bossMarks: 0, gates: 0, victories: 1 });
   });
 });
 
