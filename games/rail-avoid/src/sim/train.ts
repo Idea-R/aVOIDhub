@@ -395,9 +395,11 @@ export function updateMovement(ctx: SimContext, onEnterTile: (col: number, row: 
     t.routeIndex = poly.len - 1; t.progress = 0;
     t.stopped = true; t.stopReason = 'no_route'; t.stopTimer = 0; t.speed = 0;
     if (poly.len - 1 > 0) onEnterTile(state.route.path[poly.len - 1][0], state.route.path[poly.len - 1][1]);
-    const af = state.phase === 'running' ? autoFollow(ctx) : 'none';
+    // Arriving at a stop has already set (and announced) its own reason; the track beyond waits until it departs.
+    const arrived = (t.stopReason as TrainState['stopReason']) !== 'no_route';
+    const af = state.phase === 'running' && !arrived ? autoFollow(ctx) : 'none';
     if (af === 'extended') { t.stopped = false; t.stopReason = 'none'; }
-    else {
+    else if (!arrived) {
       ctx.bus.defer('train:stop', { reason: af === 'junction' ? 'junction' : 'no_route' });
       if (af === 'junction') t.stopReason = 'junction';
     }

@@ -1,5 +1,5 @@
 /** Route planning: costs, plannable tiles, plan/unplan, A* auto-planning, auto-follow of pre-laid rail. */
-import type { SimState } from '../core/types';
+import type { SimState, Terrain } from '../core/types';
 import type { SimContext, PlanResult } from './api';
 import { TRACK_COST, TRAIN, MAX_CARS, LINE_NAMES } from '../core/config';
 import { neighbors, edgeKey, hexDistance, tileKey } from '../core/hex';
@@ -61,10 +61,13 @@ export function edgeCost(state: SimState, fc: number, fr: number, col: number, r
   if (t.terrain === 'mountain') return { cost: 0, free: false, blocked: 'Mountains are impassable' };
   if (blockedTrack(state, [fc, fr], [col, row])) return { cost: 0, free: false, blocked: 'Barricade on this track · inspect from the near end or choose another route' };
   if (isLinked(state, fc, fr, col, row)) return { cost: 0, free: true, blocked: null };
-  const base = TRACK_COST[t.terrain];
-  const spike = (state.train.relics ?? []).includes('lucky_spike') && (t.terrain === 'plains' || t.terrain === 'ruins' || t.terrain === 'ash') ? -1 : 0;
-  const cost = Math.max(1, base + trackCostBonus(state) + spike);
-  return { cost, free: false, blocked: null };
+  return { cost: layingCost(state, t.terrain), free: false, blocked: null };
+}
+
+/** Rails to lay one link onto this terrain now; undoing the link gives back the same amount. */
+function layingCost(state: SimState, terrain: Terrain): number {
+  const spike = (state.train.relics ?? []).includes('lucky_spike') && (terrain === 'plains' || terrain === 'ruins' || terrain === 'ash') ? -1 : 0;
+  return Math.max(1, TRACK_COST[terrain] + trackCostBonus(state) + spike);
 }
 
 export function pathEnd(state: SimState): [number, number] {
@@ -165,7 +168,7 @@ export function unplanLast(ctx: SimContext): PlanResult {
     if (!usedElsewhere) {
       state.route.builtLinks.splice(bi, 1);
       const tile = tileAt(state, last[0], last[1]);
-      refund = tile ? Math.max(1, TRACK_COST[tile.terrain] + trackCostBonus(state)) : 0;
+      refund = tile ? layingCost(state, tile.terrain) : 0;
       addResource(ctx, 'rails', refund);
       state.stats.railsLaid = Math.max(0, state.stats.railsLaid - refund);
     }
