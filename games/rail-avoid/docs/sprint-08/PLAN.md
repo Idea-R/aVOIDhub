@@ -43,12 +43,18 @@ the gates below pass. Merging and publishing remain Shane's decision.
 - **Tutorial card on phones:** the card no longer covers Close train or Depart. It gets tighter, then scrolls, and steps aside while a drawer leaves it no room.
 - **Touch labels:** on touch, names read by screen readers and on-screen hints no longer mention keyboard keys. Keyboard wording is unchanged on desktop. No real screen reader has been used yet.
 
+## Round 5 results
+
+- **Phones on their side:** opening the train while paused no longer hides Resume journey or Depart now. This affected ordinary phones (667x375, 844x390) at every text size, not only the smallest with Large text.
+- **Short phones:** the bottom controls stop at the top bar. The pause and stop bars drop their side notes, and the train cars take the height that is left and scroll.
+- **Route choice:** on short phones the route sketch steps aside while the train is open, so no stop is half covered. At 568x320 it now fits at all; before, no stop could be tapped there.
+- **Upright phones:** Resume journey is no longer cut off with Large text. Bounties steps aside during a route choice, and the repair row while the train is open.
+
 ## Later rounds, in order
 
 1. Spike Captain difficulty, art, placement and frequency, after a playtest.
-2. At 320x568 with Large text, a paused stop with the train open pushes the dock up over the top bar and hides Resume journey. Phones on their side have a similar overlap with the stop bar.
-3. At 320x568, opening the train during the route choice covers some route stops.
-4. A pass with a real screen reader and a real phone.
+2. A pass with a real screen reader and a real phone.
+3. At 320x568 with Large text, the Bounties button covers part of the town name during a service stop. Every button still works.
 
 ## Rules
 
