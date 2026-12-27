@@ -333,8 +333,7 @@ export class GameScene extends Phaser.Scene {
     this.overlay.setGrain(this.settings.quality === 'high' && this.settings.glow);
     const live = this.settings.quality === 'high';
     if (Math.abs(prevDensity - this.settings.decorDensity) > 0.01 || live !== prevLive) {
-      const state = this.currentState();
-      if (state) { try { this.terrain.build(state, this.settings.decorDensity, live); } catch (e) { console.warn('[render] terrain rebuild', e); } }
+      this.terrain.restyle(this.settings.decorDensity, live);
     }
   }
 
@@ -857,6 +856,7 @@ export class GameScene extends Phaser.Scene {
     this.cursor = null;
     this.hoverCar = -1; this.hoverSettlement = null;
     this.warned.clear();
+    this.perfMon.reset(); // loading a run is slow on any device
     try { this.terrain.build(state, this.settings.decorDensity, this.settings.quality === 'high'); } catch (e) { console.error('[render] terrain build', e); }
     try { this.settlements.rebuild(state); } catch (e) { console.error('[render] settlements', e); }
     this.track.invalidate();
