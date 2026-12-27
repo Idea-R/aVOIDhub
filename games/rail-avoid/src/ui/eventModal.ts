@@ -5,7 +5,7 @@ import type { SimState, PassengerEventDef, PassengerEventOption } from '../core/
 import { activeEventDef, eventStepKey, keeperConversation, type ConversationDef } from '../core/conversations';
 import { unmetEventRequirement as unmet } from '../core/eventRequirements';
 import { CREW_AVATARS } from './crewArt';
-import { commandKey, withHotkey } from './shortcuts';
+import { commandKey, hint, withHotkey } from './shortcuts';
 import maraPortrait from '/art/npcs/mara-dialogue-v1.webp?url&inline';
 import brassFrame from '/art/ui/expedition-brass-frame-v2.webp?url&inline';
 import './conversation.css';
@@ -22,10 +22,11 @@ export interface EventModal { el: HTMLElement; show(defId?: string): void; updat
 function sceneFor(defId: string): { src: string; alt: string } | null {
   if (defId === 'node_site' || defId === 'mystery_away') return { src: ruinApproach, alt: 'The train waits beside an ancient ruin entrance.' };
   if (defId === 'mystery_ambush' || defId === 'track_ambush') return { src: falseSignal, alt: 'Raiders spring a barricade around a false railway signal.' };
-  if (defId === 'mystery_survivor') return { src: rainboundSurvivor, alt: 'A lone rail gunner waits beside a wrecked handcar in the rain.' };
+  if (defId === 'mystery_survivor') return { src: rainboundSurvivor, alt: 'A lone rail gunner waits with a lantern beside a wrecked handcar.' };
   if (defId === 'mystery_weapon') return { src: abandonedGunCar, alt: 'A damaged gun car waits on an overgrown siding.' };
   if (defId === 'mystery_dock') return { src: watersideRailDock, alt: 'A lantern-lit rail dock and fishing settlement beside dark water.' };
   if (defId === 'mystery_cache') return { src: lanternCamp, alt: 'A lantern-lit camp beside the railway.' };
+  if (defId === 'node_shrine') return { src: ruinApproach, alt: 'An old stone shrine beside the track, with carved figures and lit lamps at its door.' };
   return null;
 }
 
@@ -98,7 +99,7 @@ export function createEventModal(ui: UiShared): EventModal {
         options,
         el('footer', { class: 'rv-conversation-footer' },
           el('span', { text: receipt || 'The railway stays open. Your route does not change.' }),
-          el('span', { text: def.options.length === 1 ? 'C continue · Enter confirm' : `1–${def.options.length} reply · Tab choose · Enter confirm` }),
+          def.options.length === 1 ? hint('C continue · Enter confirm', 'Tap to continue') : hint(`1–${def.options.length} reply · Tab choose · Enter confirm`, 'Tap a reply'),
         ),
       );
       update(s);
@@ -118,7 +119,7 @@ export function createEventModal(ui: UiShared): EventModal {
     const decision = el('div', { class: 'rv-event-decision' },
       el('p', { class: 'rv-event-text', text: def.text }),
       options,
-      el('div', { class: 'rv-hint', text: `Press 1–${def.options.length} to choose. The train waits while you decide.` }),
+      el('div', { class: 'rv-hint' }, hint(def.options.length === 1 ? 'Press 1 to continue.' : `Press 1–${def.options.length} to choose.`, def.options.length === 1 ? 'Tap to continue.' : 'Tap a choice.'), ' The train waits while you decide.'),
     );
     const body = el('div', { class: scene ? 'rv-event-body rv-has-scene' : 'rv-event-body' },
       ...(scene ? [el('figure', { class: 'rv-event-scene' }, el('img', { src: scene.src, alt: scene.alt, 'data-scene': def.id }))] : []),

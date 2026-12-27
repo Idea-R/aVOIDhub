@@ -1,12 +1,12 @@
 /** Passenger event content. Resolution logic lives in sim/simEvents.ts. */
-import type { PassengerEventDef } from './types';
+import type { PassengerEventDef, WeatherKind } from './types';
 
 export const PASSENGER_EVENTS: PassengerEventDef[] = [
   {
     id: 'stowaway', title: 'Stowaway', negative: false,
     text: 'A stowaway is found hiding among the coal. She says she was a rail surveyor before the void came.',
     options: [
-      { label: 'Welcome her aboard', desc: 'Gain a Surveyor crew member. -4 food.' },
+      { label: 'Welcome her aboard', desc: 'Gain a Surveyor crew member. -4 food.', requires: { resource: 'food', amount: 4 } },
       { label: 'Put her to work shovelling', desc: '+6 coal now. She leaves at the next stop.' },
       { label: 'Leave her at the next stop', desc: 'Nothing happens. Morale -5.' },
     ],
@@ -16,17 +16,17 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'Three passengers have a fever. Others are muttering about quarantine.',
     options: [
       { label: 'Treat them', desc: 'Requires a Medical Car. Passengers recover; morale +10.', requires: { car: 'medical' } },
-      { label: 'Ration medicine', desc: '-6 food. One passenger may not make it.' },
-      { label: 'Isolate them in the last car', desc: 'Lose 3 passengers. Morale -10.' },
+      { label: 'Ration medicine', desc: '-6 food. One passenger may not make it.', requires: { resource: 'food', amount: 6 } },
+      { label: 'Isolate them in the last car', desc: 'Lose up to 3 passengers. Morale -10.' },
     ],
   },
   {
     id: 'hungry', title: 'Empty Bowls', negative: true,
     text: 'Passengers are demanding a proper meal. A few are eyeing the cargo hold.',
     options: [
-      { label: 'Open the stores', desc: '-8 food. Morale +12.' },
+      { label: 'Open the stores', desc: '-8 food. Morale +12.', requires: { resource: 'food', amount: 8 } },
       { label: 'Hold the line', desc: 'Morale -15. Riot risk if morale is low.' },
-      { label: 'Promise the next farm', desc: 'Morale -5 now, +10 when you reach a farm.' },
+      { label: 'Promise the next farm', desc: 'Morale -5. No food is handed out.' },
     ],
   },
   {
@@ -42,7 +42,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A child shows you a crayon map of an old spur line her father used to drive.',
     options: [
       { label: 'Follow the drawing', desc: '+8 rails from a hidden cache.' },
-      { label: 'Trade her sweets for it', desc: '-2 food, +12 rails.' },
+      { label: 'Trade her sweets for it', desc: '-2 food, +12 rails.', requires: { resource: 'food', amount: 2 } },
     ],
   },
   {
@@ -50,8 +50,8 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A group of passengers wants to turn back toward the void to find family. They are armed.',
     options: [
       { label: 'Talk them down', desc: 'Requires a Sleeper Coach. Morale +8.', requires: { car: 'sleeper' } },
-      { label: 'Bribe them with scrap', desc: '-12 scrap. Morale +4.' },
-      { label: 'Put them off the train', desc: 'Lose 4 passengers. Morale -8.' },
+      { label: 'Bribe them with scrap', desc: '-12 scrap. Morale +4.', requires: { resource: 'scrap', amount: 12 } },
+      { label: 'Put them off the train', desc: 'Lose up to 4 passengers. Morale -8.' },
     ],
   },
   {
@@ -66,7 +66,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     id: 'engineer', title: 'Broken Gauge', negative: false,
     text: 'A passenger who worked the yards notices the boiler gauge is lying. She could recalibrate it.',
     options: [
-      { label: 'Let her at it', desc: 'Gain an Engineer crew member. -3 scrap.' },
+      { label: 'Let her at it', desc: 'Gain an Engineer crew member. -3 scrap.', requires: { resource: 'scrap', amount: 3 } },
       { label: 'Not now', desc: 'Nothing happens.' },
     ],
   },
@@ -74,7 +74,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     id: 'birthday', title: 'A Small Celebration', negative: false,
     text: "It's someone's birthday. The coach wants to sing.",
     options: [
-      { label: 'Share some food', desc: '-3 food. Morale +12.' },
+      { label: 'Share some food', desc: '-3 food. Morale +12.', requires: { resource: 'food', amount: 3 } },
       { label: 'Quietly', desc: 'Morale +4.' },
     ],
   },
@@ -91,7 +91,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A field nurse among the refugees is quietly treating the wounded. She asks for a proper post.',
     options: [
       { label: 'Give her a post', desc: 'Gain a Medic crew member.' },
-      { label: 'Give her supplies instead', desc: '-4 food. Morale +6.' },
+      { label: 'Give her supplies instead', desc: '-4 food. Morale +6.', requires: { resource: 'food', amount: 4 } },
     ],
   },
   {
@@ -99,7 +99,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     text: 'A former militiaman admits he smuggled crates of ammunition aboard.',
     options: [
       { label: 'Confiscate it', desc: '+24 ammo. Morale -3.' },
-      { label: 'Buy it from him', desc: '-6 scrap, +30 ammo.' },
+      { label: 'Buy it from him', desc: '-6 scrap, +30 ammo.', requires: { resource: 'scrap', amount: 6 } },
     ],
   },
   {
@@ -116,7 +116,75 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
     options: [
       { label: 'Let the medics talk to them', desc: 'Requires a Medical Car. Morale +5.', requires: { car: 'medical' } },
       { label: 'Lock the doors at night', desc: 'Morale -6. No one leaves.' },
-      { label: 'Let them go', desc: 'Lose 5 passengers. Morale +2 among the rest.' },
+      { label: 'Let them go', desc: 'Lose up to 5 passengers. Morale +2 among the rest.' },
+    ],
+  },
+];
+
+/** Where or when a contextual event is true. Checked by eventContextHolds in eventRequirements.ts. */
+export interface EventContext { weather?: WeatherKind[]; night?: boolean; line?: number }
+export interface ContextEventDef extends PassengerEventDef { context: EventContext }
+
+/**
+ * Scheduled like passenger events, but only join the draw while their context holds.
+ * The run is frozen while a choice is open, so the copy stays true until it is answered.
+ */
+export const CONTEXT_EVENTS: ContextEventDef[] = [
+  // ---- weather
+  {
+    id: 'weather_rain', title: 'Rain on the Coach Roof', negative: false, context: { weather: ['rain', 'storm'] },
+    text: 'Rain has found every seam in the coach roof. The cook wants barrels under the drips. The passengers want a roof.',
+    options: [
+      { label: 'Set out the barrels', desc: '+7 food. The coach stays wet: morale -5.' },
+      { label: 'Patch the roof', desc: '-5 scrap. Morale +9.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Open the hatches and let it in', desc: 'Every car sheds 30 heat. Morale -4.' },
+    ],
+  },
+  {
+    id: 'weather_ashfall', title: 'Ash in the Vents', negative: true, context: { weather: ['ashfall'] },
+    text: 'Ash is falling thick enough to shovel. It has found the coach vents, and the passengers have found the conductor.',
+    options: [
+      { label: 'Plate over the vents', desc: '-5 scrap. Morale +8.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Sift it for clinker', desc: '+8 coal. Everyone gets a shovel: morale -5.' },
+      { label: 'Let it settle on the roofs', desc: 'Costs nothing now. Every car gains 12 heat.' },
+    ],
+  },
+  // ---- night
+  {
+    id: 'night_lamps', title: 'Lamps After Dark', negative: false, context: { night: true },
+    text: 'It is dark out and every coach window is lit. Anyone on the hills can count the passengers.',
+    options: [
+      { label: 'Keep them lit and post a watch', desc: '-12 ammo, mostly at shadows. Morale +8.', requires: { resource: 'ammo', amount: 12 } },
+      { label: 'Work through the night', desc: '-5 scrap. Every car repairs 12 HP.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Douse them and burn the oil', desc: '+7 coal. Morale -4.' },
+    ],
+  },
+  // ---- which main line the train is on
+  {
+    id: 'line_central', title: 'The Platelayer\u2019s Bill', negative: false, context: { line: 0 },
+    text: 'A Central Line platelayer trots beside the engine with a bill for coal. You have not had the coal yet. He is strict about the order.',
+    options: [
+      { label: 'Pay it and take the coal', desc: '-5 scrap, +11 coal.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Settle in spare rails', desc: '-6 rails, +12 scrap.', requires: { resource: 'rails', amount: 6 } },
+      { label: 'Point at the void behind you', desc: 'He withdraws the bill. Morale +2.' },
+    ],
+  },
+  {
+    id: 'line_northern', title: 'The Miners\u2019 Handcar', negative: false, context: { line: 1 },
+    text: 'Northern Line miners have lifted their handcar off the rails to let you by. They have iron, blasting powder and no supper.',
+    options: [
+      { label: 'Trade supper for iron', desc: '-6 food, +12 scrap.', requires: { resource: 'food', amount: 6 } },
+      { label: 'Buy the powder', desc: '-8 scrap, +24 ammo.', requires: { resource: 'scrap', amount: 8 } },
+      { label: 'Sound the whistle and pass', desc: 'They wave. Morale +2.' },
+    ],
+  },
+  {
+    id: 'line_southern', title: 'Milk Churns, Unattended', negative: false, context: { line: 2 },
+    text: 'Full churns stand on a Southern Line loading bank beside a chalked price and a tin for the money. The void is coming. The price has not changed.',
+    options: [
+      { label: 'Pay the chalked price', desc: '-5 scrap, +10 food.', requires: { resource: 'scrap', amount: 5 } },
+      { label: 'Take them and leave the tin', desc: '+8 food. The passengers saw: morale -7.' },
+      { label: 'Leave them for the next train', desc: 'Morale +2.' },
     ],
   },
 ];
@@ -125,7 +193,7 @@ export const PASSENGER_EVENTS: PassengerEventDef[] = [
 export const NODE_EVENTS: PassengerEventDef[] = [
   {
     id: 'node_shrine', title: 'The Rail Shrine', negative: false,
-    text: 'An old shrine to the line-layers stands by the track. Offerings glitter in the ash. The crew waits for your word.',
+    text: 'An old shrine to the line-layers stands by the track. Two carved figures keep the door, and someone still lights the lamps. The crew waits for your word.',
     options: [
       { label: 'Bless the boiler', desc: 'Locomotive Boiler pressure +1 level (permanent power).' },
       { label: 'Anoint the couplings', desc: 'Every car repairs 40 HP and sheds its heat.' },
@@ -196,8 +264,9 @@ export const MYSTERY_EVENTS: PassengerEventDef[] = [
     ],
   },
   {
-    id: 'mystery_survivor', title: 'One Lantern in the Rain', negative: false,
-    text: 'A lone rail gunner waits beside a ruined handcar, keeping a hooded lantern dry beneath her coat.',
+    id: 'mystery_survivor', title: 'One Lantern on the Line', negative: false,
+    // Reached at a stop in any weather, so neither the title nor the text may claim one.
+    text: 'A lone rail gunner waits beside a stranded handcar with a lit lantern in her hand. Cases of ammunition are stacked at her feet.',
     options: [
       { label: 'Make room for her', desc: '-4 food. Nils the Gunner joins your crew.', requires: { resource: 'food', amount: 4 } },
       { label: 'Trade for her ammunition', desc: '-5 food, +24 ammunition.', requires: { resource: 'food', amount: 5 } },
@@ -236,5 +305,5 @@ NODE_EVENTS.push(CROSSROADS_EVENT);
 export function eventById(id: string): PassengerEventDef | undefined {
   const n = NODE_EVENTS.find(e => e.id === id);
   if (n) return n;
-  return PASSENGER_EVENTS.find(e => e.id === id);
+  return PASSENGER_EVENTS.find(e => e.id === id) ?? CONTEXT_EVENTS.find(e => e.id === id);
 }

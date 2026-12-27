@@ -339,6 +339,12 @@ export class Sim implements SimApi {
       const data = JSON.parse(json);
       if (!data || data.version !== SAVE_VERSION || !data.state || !Array.isArray(data.state.tiles)) return false;
       const st = data.state as SimState;
+      // Refuse a damaged save before touching the current run. Every field here dates from the first release.
+      const lists = [st.settlements, st.enemies, st.projectiles, st.log, st.usedEvents, st.train?.cars, st.train?.crew, st.train?.trailX, st.train?.trailY, st.train?.trailAngle,
+        st.route?.path, st.route?.builtLinks, st.route?.railLinks, st.route?.sapperCharges, st.boss?.defeated, st.boss?.loopTiles, st.void?.front, st.void?.rifts, st.director?.lastWaveTypes];
+      const parts = [st.train?.resources, st.weather, st.director?.killsByClass, st.stats?.kills, st.rngState];
+      if (!lists.every(Array.isArray) || !parts.every(p => p && typeof p === 'object')) return false;
+      if (st.tiles.length !== st.mapW * st.mapH || !st.train.cars.length || !st.train.cars.every(c => CAR_DEFS[c.type]) || !st.route.path[st.train.routeIndex]) return false;
       if (st.phase === 'expedition' && st.expedition) { /* keep the battle or its unclaimed result */ }
       else if (st.phase === 'relic' && st.pendingRelicChoice) { /* keep the reward and its return phase */ }
       else if (st.phase !== 'paused' && st.phase !== 'event' && st.phase !== 'shop' && st.phase !== 'running') st.phase = 'running';

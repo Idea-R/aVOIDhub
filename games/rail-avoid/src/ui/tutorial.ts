@@ -1,15 +1,18 @@
 /** Tutorial coach-marks: compact cards with a progress-dot row, anchored to HUD elements but always inside the free zone. */
 import { el, btn, setText } from './dom';
+import { hint, touchWording } from './shortcuts';
 import type { UiShared } from './shared';
 import type { Rect } from './layout';
 import { popIn } from './motion';
 
 export interface Anchor { el: HTMLElement | null; side: 'below' | 'above' }
-export interface Tutorial { el: HTMLElement; show(step: number, text: string): void; hide(): void; reposition(): void; visible(): boolean }
+export interface Tutorial { el: HTMLElement; show(step: number, text: string): void; hide(): void; reposition(): void; visible(): boolean; /** Each frame: step aside while a route choice is open, then resume. */ update(): void }
 
 export const TUTORIAL_STEPS = 10;
+/** The junction tip. The route chooser carries the same instruction itself, so this card is never stacked on it. */
+const JUNCTION_STEP = 7;
 
-export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor, zone: () => Rect | null, total = TUTORIAL_STEPS): Tutorial {
+export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor, zone: () => Rect | null, choosingRoute: () => boolean, total = TUTORIAL_STEPS): Tutorial {
   const stepEl = el('div', { class: 'rv-coach-step', text: 'Tutorial' });
   const textEl = el('div', { class: 'rv-coach-text' });
   const dots: HTMLElement[] = [];
@@ -20,18 +23,24 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
     textEl,
     el('div', { class: 'rv-actions' },
       btn('Skip', () => { ui.audio().ui('close'); ui.app.settings.set({ showTutorial: false }); hide(); }, { class: 'rv-small', aria: 'Skip the tutorial' }),
-      btn('Got it', () => { ui.audio().ui('click'); hide(); }, { class: 'rv-small rv-primary' }),
+      btn('Got it', () => { ui.audio().ui('click'); dismiss(); }, { class: 'rv-small rv-primary' }),
     ),
   );
   const layer = el('div', { class: 'rv-tutorial-layer' }, card);
   layer.hidden = true;
-  let current = -1;
+  let current = -1, currentText = '';
+  /** Tips that arrived while the route chooser was open, shown one at a time afterwards. */
+  let waiting: Array<{ step: number; text: string }> = [];
 
   function show(step: number, text: string): void {
     if (!ui.settings().showTutorial) return;
-    current = step;
+    if (choosingRoute()) {
+      if (step !== JUNCTION_STEP && !waiting.some(w => w.step === step)) waiting = [...waiting, { step, text }].sort((a, b) => a.step - b.step);
+      return;
+    }
+    current = step; currentText = text;
     setText(stepEl, `Tutorial ${Math.min(total, step + 1)} / ${total}`);
-    setText(textEl, text);
+    textEl.replaceChildren(hint(text, touchWording(text)));
     dots.forEach((d, i) => { d.classList.toggle('rv-done', i < step); d.classList.toggle('rv-cur', i === step); });
     dotsEl.setAttribute('aria-valuenow', String(step + 1));
     layer.hidden = false;
@@ -40,7 +49,20 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
     card.style.transformOrigin = below ? '24px 0' : '24px 100%';
     popIn(card, { scale: 0.8, y: below ? -14 : 14 }, { ease: 'back.out(1.8)', duration: 0.5 });
   }
-  function hide(): void { layer.hidden = true; current = -1; }
+  function hide(): void { layer.hidden = true; current = -1; waiting = []; }
+  function dismiss(): void {
+    layer.hidden = true; current = -1;
+    const next = waiting.shift();
+    if (next) show(next.step, next.text);
+  }
+  function update(): void {
+    if (choosingRoute()) {
+      if (layer.hidden) return;
+      const held = { step: current, text: currentText };
+      layer.hidden = true; current = -1;
+      show(held.step, held.text);
+    } else if (layer.hidden && waiting.length) dismiss();
+  }
   function visible(): boolean { return !layer.hidden; }
 
   function reposition(): void {
@@ -48,6 +70,9 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
     const a = anchorFor(current);
     const vw = window.innerWidth, vh = window.innerHeight;
     const z = zone() ?? { left: 8, top: 60, right: vw - 8, bottom: vh - 8 };
+    // a phone's free zone is narrower than the card's preferred width; never push its buttons off screen
+    const fit = Math.max(200, Math.floor(z.right - z.left)) + 'px';
+    if (card.style.maxWidth !== fit) card.style.maxWidth = fit;
     const cw = card.offsetWidth || 260, ch = card.offsetHeight || 90;
     let left = (z.left + z.right - cw) / 2, top = z.top;
     card.classList.remove('rv-arrow-bottom', 'rv-arrow-none');
@@ -70,5 +95,5 @@ export function createTutorial(ui: UiShared, anchorFor: (step: number) => Anchor
     card.style.setProperty('--arrow-x', Math.round(arrowX) + 'px');
   }
 
-  return { el: layer, show, hide, reposition, visible };
+  return { el: layer, show, hide, reposition, visible, update };
 }

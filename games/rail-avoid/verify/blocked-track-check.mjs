@@ -87,8 +87,8 @@ try {
   await page.reload(); await page.waitForFunction(() => window.__RAIL?.ready && window.__RAIL.view);
   await page.evaluate(() => { const R = window.__RAIL; if (!R.ctx.continueRun()) throw Error('Continue failed'); });
   await page.waitForFunction(() => window.__RAIL.state.phase === 'relic');
-  await page.evaluate(() => window.__RAIL.sim.chooseRelic(0));
-  check(await page.evaluate(r => { const s = window.__RAIL.state; return s.phase === 'running' && s.route.encounters[0].status === 'cleared' && s.train.marks === r.marks && JSON.stringify(s.void.front) === JSON.stringify(r.front); }, receipt), 'Result/relic reload duplicated reward or lost clear state');
+  // Choose and read in one step: play resumes at once, and the void moves on the next frame.
+  check(await page.evaluate(r => { window.__RAIL.sim.chooseRelic(0); const s = window.__RAIL.state; return s.phase === 'running' && s.route.encounters[0].status === 'cleared' && s.train.marks === r.marks && JSON.stringify(s.void.front) === JSON.stringify(r.front); }, receipt), 'Result/relic reload duplicated reward or lost clear state');
 } catch (e) { failures.push(e.stack ?? String(e)); await page.screenshot({ path: `${out}/failure.png` }).catch(() => {}); }
 finally {
   await browser.close();

@@ -6,8 +6,9 @@ import './styles.css';
 import './mapFirst.css';
 import './routeOverlay.css';
 import type { AppContext } from '../app';
+import type { GameEvents, NoticeId } from '../core/events';
 import type { SimState, ResourceKey } from '../core/types';
-import { UiShared, type PanelName } from './shared';
+import { UiShared, type PanelName, type Warning } from './shared';
 import { el } from './dom';
 import { createTitle } from './title';
 import { createHowto } from './howto';
@@ -24,7 +25,7 @@ import { createInput } from './input';
 import { createMoodDriver } from './mood';
 import { createCinematic } from './cinematic';
 import { createLayout } from './layout';
-import { createHoverCards } from './hovercards';
+import { confirmTrainChange, createHoverCards } from './hovercards';
 import { createRelicModal } from './relics';
 import { createBountyTracker } from './bounties';
 import { createCrewPicker } from './crewPicker';
@@ -79,10 +80,13 @@ export function createUI(ctx: AppContext): UiApi {
       { el: strip.el, side: 'above' },
     ];
     return map[step] ?? { el: a.status, side: 'below' };
-  }, () => layout.freeZone());
+  }, () => layout.freeZone(), () => {
+    const t = ui.state()?.train;
+    return hud.junctionVisible() || (!!t?.stopped && t.stopReason === 'junction');
+  });
   const cine = createCinematic(ui, {
-    hideHud: () => { hud.hide(); tutorial.el.classList.add('rv-hud-off'); announcer.hold(true); },
-    showHud: () => { tutorial.el.classList.remove('rv-hud-off'); announcer.hold(false); if (ui.runActive()) hud.enter(); },
+    hideHud: () => { ui.root.classList.add('rv-cine-on'); hud.hide(); tutorial.el.classList.add('rv-hud-off'); announcer.hold(true); },
+    showHud: () => { ui.root.classList.remove('rv-cine-on'); tutorial.el.classList.remove('rv-hud-off'); announcer.hold(false); if (ui.runActive()) hud.enter(); },
     moodReset: () => mood.reset(),
   });
   const title = createTitle(ui, {
@@ -158,7 +162,7 @@ export function createUI(ctx: AppContext): UiApi {
     ui.root.classList.remove('rv-title-mode');
     ui.runActiveFlag = true;
     ui.closeAll();
-    hud.reset(); strip.reset(); inspector.reset(); shop.reset(); mood.reset(); bounties.reset(); announcer.reset();
+    hud.reset(); strip.reset(); inspector.reset(); shop.reset(); mood.reset(); bounties.reset(); announcer.reset(); ui.clearWarnings();
     pendingExpeditionEnd = null;
     tutorial.hide();
     ui.selectCar(-1);
@@ -184,6 +188,7 @@ export function createUI(ctx: AppContext): UiApi {
     ui.root.classList.remove('rv-shop-open', 'rv-inspector-open');
     mood.reset();
     announcer.reset();
+    ui.clearWarnings();
     ui.open('title');
   }
   function showResults(kind: 'victory' | 'defeat'): void {
@@ -237,9 +242,11 @@ export function createUI(ctx: AppContext): UiApi {
     if (!s || !sim || ui.anyModal()) return;
     const n = s.train.cars.length;
     if (n <= 1) { ui.notify('Nothing to detach — only the locomotive remains.', 'warn'); return; }
-    const def = CAR_DEFS[s.train.cars[n - 1].type];
-    if (await ui.confirm({ title: 'Detach last car', text: `Uncouple the ${def.name} (car ${n})? It is abandoned but lures enemies for 20 s.`, yes: 'Detach', danger: true })) {
-      const ok = sim.detachFrom(n - 1);
+    const car = s.train.cars[n - 1], def = CAR_DEFS[car.type];
+    // the run moves on behind the dialog, so follow the car rather than its position
+    const index = () => sim.state.train.cars.findIndex(c => c.id === car.id);
+    if (await confirmTrainChange(ui, { title: 'Detach last car', text: `Uncouple the ${def.name} (car ${n})? It is abandoned but lures enemies for 20 s.`, yes: 'Detach', danger: true }, () => ({ kind: 'detach', index: index() }))) {
+      const ok = sim.detachFrom(index());
       ui.audio().ui(ok ? 'confirm' : 'error');
       if (!ok) ui.notify('Could not detach.', 'warn');
     }
@@ -266,6 +273,17 @@ export function createUI(ctx: AppContext): UiApi {
   const bus = ctx.bus;
   const unsubs: Array<() => void> = [];
   const note = (text: string, kind: 'info' | 'warn' | 'good' | 'bad' = 'info', ttl?: number, group?: string): void => { if (ui.runActive()) ui.notify(text, kind, ttl, group); };
+  const warn = (key: string, text: string, kind: Warning['kind'], current: (s: SimState) => boolean, once = false): void => {
+    if (ui.runActive()) ui.warn({ key, text, kind, once, current: () => { const s = ui.state(); return !!s && current(s); } });
+  };
+  // ui:notify carries both replies to a click ("Need 10 scrap") and news of the world. Only the news may wait for a panel to close.
+  const WORLD_NEWS: Record<NoticeId, { once?: boolean; current: (s: SimState) => boolean }> = {
+    iron_wagon: { once: true, current: s => !s.boss.active && !s.boss.defeated.includes('boss_wagon') },
+    burning_scrap: { current: s => s.train.burningScrap },
+  };
+  const notice = ({ text, kind, id }: GameEvents['ui:notify']): void => {
+    if (id) warn(id, text, 'warn', WORLD_NEWS[id].current, WORLD_NEWS[id].once); else note(text, kind);
+  };
   const fmtRewards = (r: Partial<Record<ResourceKey, number>> | undefined): string =>
     r ? Object.entries(r).filter(([, v]) => (v ?? 0) !== 0).map(([k, v]) => `${(v ?? 0) > 0 ? '+' : ''}${Math.round(v ?? 0)} ${k}`).join(', ') : '';
   // everything that happens at one settlement (rewards, boarding, crew, deliveries) folds into a single toast
@@ -311,9 +329,9 @@ export function createUI(ctx: AppContext): UiApi {
     bus.on('event:show', ({ defId }) => { if (ui.runActive()) eventModal.show(defId); }),
     bus.on('expedition:prepare', () => { if (ui.runActive()) { ui.close('event'); crewPicker.open(); } }),
     bus.on('tutorial:step', ({ step, text }) => { if (ui.runActive()) tutorial.show(step, text); }),
-    bus.on('ui:notify', ({ text, kind }) => note(text, kind)),
+    bus.on('ui:notify', notice),
     bus.on('wave:warning', ({ type, from, in: secs }) => { const n = ENEMY_DEFS[type]?.name ?? type; note(`${n}s incoming from the ${String(from).toUpperCase()} in ${Math.ceil(secs)}s`, 'warn', 3000, 'wave'); }),
-    bus.on('boss:spawn', ({ type, name }) => cinematicSoon(() => say('Boss', name, type === 'boss_wagon' ? 'Armoured target: cannon shells hit hardest. Keep moving while it lines up a ram.' : 'It blocks the line. Fight it or find a way around.', 'bad', 4.2))),
+    bus.on('boss:spawn', ({ type, name }) => cinematicSoon(() => say('Boss', name, type === 'boss_wagon' ? 'Armoured target: cannon shells hit hardest. Keep moving: it fires faster at a stopped train.' : 'It blocks the line. Fight it or find a way around.', 'bad', 4.2))),
     bus.on('boss:died', ({ type }) => say('Boss', `${ENEMY_DEFS[type]?.name ?? 'Boss'} destroyed`, 'The line ahead is clear.', 'good')),
     bus.on('settlement:reached', ({ id, name, type, rewards, passengers, crew }) => {
       lastSettlement = id; lastSettlementAt = performance.now();
@@ -336,7 +354,7 @@ export function createUI(ctx: AppContext): UiApi {
     }),
     bus.on('ui:openPanel', ({ panel }) => openPanel(panel)),
     bus.on('resource:change', ({ key, delta }) => hud.flashResource(key, delta)),
-    bus.on('resource:empty', ({ key }) => note(`Out of ${key}!`, 'bad', 4200, 'empty:' + key)),
+    bus.on('resource:empty', ({ key }) => warn('empty:' + key, `Out of ${key}!`, 'bad', s => s.train.resources[key] < 1)),
     bus.on('crew:joined', ({ specialty, name }) => say('Crew ready', `${name} · ${specialty}`, `${CREW_LINE[specialty] ?? 'Another pair of hands on the line.'} Use the CREW READY ticket to post them.`, 'good')),
     bus.on('passengers:board', ({ count }) => {
       const t = ui.state()?.train;
@@ -348,11 +366,11 @@ export function createUI(ctx: AppContext): UiApi {
     bus.on('train:split', ({ atIndex, lost }) => note(`Train split at car ${atIndex + 1} — ${lost} car${lost === 1 ? '' : 's'} lost`, 'bad', 6000)),
     bus.on('car:destroyed', ({ type }) => { note(`${CAR_DEFS[type]?.name ?? type} destroyed`, 'bad'); strip.update(ui.state() as SimState, true); }),
     bus.on('train:damage', ({ carIndex }) => { if (ui.runActive()) strip.hit(carIndex); }),
-    bus.on('sapper:planted', () => note('A sapper planted a charge on your track!', 'warn', 5000, 'sapper')),
+    bus.on('sapper:planted', () => warn('sapper', 'A sapper planted a charge on your track!', 'warn', s => s.route.sapperCharges.length > 0)),
     bus.on('sapper:defused', () => note('Sapper charge defused', 'good', 4200, 'sapper')),
     bus.on('track:blocked', ({ reason }) => { if (/plan range/i.test(reason || '')) hud.shakeRoute(); else note(reason || 'Track blocked', 'warn', 4200, 'track'); }),
     bus.on('day:phase', ({ night }) => note(night ? 'Night falls — enemies grow bolder' : 'Dawn breaks', 'info', 3000, 'day')),
-    bus.on('rift:open', () => note('A void rift opened ahead!', 'bad', 5000, 'rift')),
+    bus.on('rift:open', () => warn('rift', 'A void rift opened ahead!', 'bad', s => s.void.rifts.some(r => r.opened && r.col >= (s.route.path[s.train.routeIndex]?.[0] ?? 0)))),
     loose.on('car:upgraded', (p: { carIndex?: number; level?: number }) => {
       const s = ui.state(); const car = s?.train.cars[p?.carIndex ?? -1];
       const name = car ? CAR_DEFS[car.type]?.name ?? car.type : 'Car';
@@ -383,6 +401,17 @@ export function createUI(ctx: AppContext): UiApi {
     lastPhase = phase;
   }
 
+  /** A banner waits its turn where it would lie on an open drawer, or push toasts down onto the Depart bar and train strip. */
+  function bannerCrowded(): boolean {
+    const cls = ui.root.classList;
+    if (window.innerWidth < 700 && (cls.contains('rv-route-open') || cls.contains('rv-bounties-open'))) return true;
+    const toasts = cls.contains('rv-has-toasts'), train = cls.contains('rv-train-open');
+    if (!toasts && !train) return false;
+    // read live: the layout's own figures lag a frame or two behind an opening train
+    const lane = hud.zones.dock.getBoundingClientRect().top - hud.zones.top.getBoundingClientRect().bottom;
+    return lane < (toasts ? 440 : 220);
+  }
+
   // ---------- frame loop ----------
   let hudAt = 0, stripAt = 0, panelsAt = 0;
   function update(dt: number): void {
@@ -391,7 +420,10 @@ export function createUI(ctx: AppContext): UiApi {
     const now = performance.now();
     const s = ui.state();
     if (ui.runActive() && s) {
-      announcer.hold(ui.anyModal() || ui.isOpen('inspector') || ui.isOpen('shop') || hud.junctionVisible() || !!ui.view()?.isCinematicPlaying());
+      tutorial.update();
+      const covered = ui.anyModal() || ui.isOpen('inspector') || ui.isOpen('shop') || hud.junctionVisible() || !!ui.view()?.isCinematicPlaying();
+      ui.coverNotices(covered); // first: a warning that was waiting goes ahead of a banner
+      announcer.hold(covered || bannerCrowded());
       if (s.phase !== lastPhase) handlePhase(s.phase);
       if (now - hudAt >= 100) { hudAt = now; hud.update(s, now); layout.update(s); cards.update(); if (ui.isOpen('expedition')) expedition.update(s); }
       if (now - stripAt >= 200) { stripAt = now; strip.update(s); bounties.update(s); if (ui.isOpen('inspector')) inspector.update(s); }

@@ -6,9 +6,12 @@ import { CAR_DEFS } from '../core/cars';
 import { TRAIN } from '../core/config';
 import { levelOf, levelPips, levelEffect, hasUpgrades, carUpgradeCost, upgradeApi, MAX_LEVEL, ROMAN } from './levels';
 import { crewPortrait } from './crewArt';
+import { say } from './shortcuts';
 import { carArtFor } from './carArt';
 import { guardDamage } from '../core/guards';
 import { fieldRepairTarget } from '../sim/service';
+import { carIndexOf, readTrain } from '../core/trainPreview';
+import { confirmTrainChange, withTrainPreview } from './hovercards';
 
 export interface Inspector { el: HTMLElement; update(s: SimState, force?: boolean): void; reset(): void }
 
@@ -255,19 +258,19 @@ export function createInspector(ui: UiShared): Inspector {
     }, { class: 'rv-small', aria: canShop ? 'Repair this car' : 'Toggle field repairs for the train (P)' });
     const sellBtn = btn('Sell', async () => {
       const simA = ui.sim(); if (!simA) return;
-      if (await ui.confirm({ title: 'Sell car', text: `Sell the ${def.name}? Cargo and passengers aboard it are lost.`, yes: 'Sell', danger: true })) {
-        const ok = simA.sellCar(i);
+      if (await confirmTrainChange(ui, { title: 'Sell car', text: `Sell the ${def.name}? Cargo and passengers aboard it are lost.`, yes: 'Sell', danger: true }, () => ({ kind: 'sell', index: carIndexOf(simA.state, car) }))) {
+        const ok = simA.sellCar(carIndexOf(simA.state, car));
         ui.audio().ui(ok ? 'confirm' : 'error');
         if (ok) ui.selectCar(-1);
       }
     }, { class: 'rv-small', aria: 'Sell this car' });
-    const leftBtn = btn('◀ Move', () => { const simA = ui.sim(); if (!simA) return; const ok = simA.moveCar(i, i - 1); ui.audio().ui(ok ? 'click' : 'error'); if (ok) ui.selectCar(i - 1, true); }, { class: 'rv-small', aria: 'Move this car forward' });
-    const rightBtn = btn('Move ▶', () => { const simA = ui.sim(); if (!simA) return; const ok = simA.moveCar(i, i + 1); ui.audio().ui(ok ? 'click' : 'error'); if (ok) ui.selectCar(i + 1, true); }, { class: 'rv-small', aria: 'Move this car backward' });
+    const leftBtn = withTrainPreview(ui, btn('◀ Move', () => { const simA = ui.sim(); if (!simA) return; const ok = simA.moveCar(i, i - 1); ui.audio().ui(ok ? 'click' : 'error'); if (ok) ui.selectCar(i - 1, true); }, { class: 'rv-small', aria: 'Move this car forward' }), `Move ${def.name} forward`, () => ({ kind: 'move', from: i, to: i - 1 }));
+    const rightBtn = withTrainPreview(ui, btn('Move ▶', () => { const simA = ui.sim(); if (!simA) return; const ok = simA.moveCar(i, i + 1); ui.audio().ui(ok ? 'click' : 'error'); if (ok) ui.selectCar(i + 1, true); }, { class: 'rv-small', aria: 'Move this car backward' }), `Move ${def.name} backward`, () => ({ kind: 'move', from: i, to: i + 1 }));
     const detachBtn = btn('Detach from here', async () => {
       const simA = ui.sim(); const st = ui.state(); if (!simA || !st) return;
       const n = st.train.cars.length - i;
-      if (await ui.confirm({ title: 'Detach cars', text: `Uncouple ${n} car${n === 1 ? '' : 's'} from position ${i + 1} backward? They are abandoned to the void but lure enemies for ${TRAIN.detachLureTime}s.`, yes: 'Detach', danger: true })) {
-        const ok = simA.detachFrom(i);
+      if (await confirmTrainChange(ui, { title: 'Detach cars', text: `Uncouple ${n} car${n === 1 ? '' : 's'} from position ${i + 1} backward? They are abandoned to the void but lure enemies for ${TRAIN.detachLureTime}s.`, yes: 'Detach', danger: true }, () => ({ kind: 'detach', index: carIndexOf(simA.state, car) }))) {
+        const ok = simA.detachFrom(carIndexOf(simA.state, car));
         ui.audio().ui(ok ? 'confirm' : 'error');
         if (ok) ui.selectCar(-1);
       }
@@ -290,11 +293,12 @@ export function createInspector(ui: UiShared): Inspector {
         structSig = '';
       }, { class: 'rv-small' + (maxed ? '' : ' rv-primary'), aria: maxed ? 'Car is at maximum level' : `Upgrade this car to level ${lvl + 1} for ${uc} scrap`, title: levelEffect(car.type) });
       up.disabled = maxed || s.train.resources.scrap < uc;
+      withTrainPreview(ui, up, `Upgrade ${def.name}`, () => ({ kind: 'upgrade', index: i }));
       upgradeBtns.push(up);
     }
     foot.replaceChildren(repairBtn, ...upgradeBtns, sellBtn, leftBtn, rightBtn, detachBtn, btn('Close', () => { ui.audio().ui('close'); ui.selectCar(-1); }, { class: 'rv-small', aria: 'Close inspector (T)' }));
     if (!canShop) foot.appendChild(el('div', { class: 'rv-hint', text: canReorder
-      ? 'Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.'
+      ? say('Reorder here. Field repairs (P) hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Depart with X.', 'Reorder here. Field repairs hold the train and mend the weakest cars to 80%; 1 scrap / 8 HP. The Void keeps moving. Tap Depart now to leave.')
       : 'Staffed stops: reorder and repair slowly to 80%. Yards: instant full repair, upgrades and trading.' }));
 
     dyn = { hpText, hpFill, heatText, heatFill, powerText, ammoText, paxText, boardText, statusText, heroStatus, guardText, repairBtn, sellBtn, leftBtn, rightBtn, detachBtn, crewHp };
@@ -312,13 +316,13 @@ export function createInspector(ui: UiShared): Inspector {
     setText(dyn.heatText, `${Math.round(car.heat)}${car.heat >= TRAIN.heatFireAt ? ' FIRE' : car.heat >= TRAIN.heatDamageAt ? ' damaging' : ''}`);
     setWidth(dyn.heatFill, Math.min(120, car.heat) / 120 * 100);
     dyn.heatFill.style.background = car.heat >= TRAIN.heatDamageAt ? 'var(--danger)' : 'var(--heat)';
-    const pr = car.derived?.powerRatio ?? 1;
-    setText(dyn.powerText, def.powerUse > 0 ? `${Math.round(pr * 100)}% of ${def.powerUse} needed${pr < 0.999 ? ' — brownout' : ''}` : def.powerGen > 0 ? `generator +${def.powerGen}` : 'none needed');
+    const now = readTrain(s), pr = now.cars[i]?.power ?? 1;
+    setText(dyn.powerText, def.powerUse > 0 ? pr === 0 && car.hp > 0 && !car.disabled ? `No power (needs ${def.powerUse})` : `${Math.round(pr * 100)}% of ${def.powerUse} needed${pr < 0.999 ? ' — brownout' : ''}` : def.powerGen > 0 ? `generator +${def.powerGen}` : 'none needed');
     dyn.powerText.style.color = def.powerUse > 0 && pr < 0.999 ? 'var(--danger)' : '';
     if (def.weapon) {
       if (def.weapon.ammoPerShot > 0) {
-        const has = !!car.derived?.hasAmmoSupply;
-        setText(dyn.ammoText, has ? `Shared stock: ${Math.floor(s.train.resources.ammo)}` : 'Out of ammo — replenish shared stock');
+        const has = !!now.cars[i]?.stocked;
+        setText(dyn.ammoText, has ? `Shared stock: ${Math.floor(s.train.resources.ammo)}${now.suppliers.length ? '' : ' · no supplier'}` : 'No stock');
         dyn.ammoText.style.color = has ? 'var(--good)' : 'var(--danger)';
       } else { setText(dyn.ammoText, 'not needed'); dyn.ammoText.style.color = ''; }
     } else { setText(dyn.ammoText, def.type === 'foundry' ? 'produces shared ammo' : 'not needed'); dyn.ammoText.style.color = ''; }
@@ -331,6 +335,10 @@ export function createInspector(ui: UiShared): Inspector {
     if (car.disabled) status.push(`disabled ${Math.ceil(car.disabledFor)}s`);
     if (car.derived?.marinesEngaged) status.push('marines engaged');
     if (car.derived?.targetEnemyId) status.push('engaging');
+    if (car.hp > 0 && !car.disabled) {
+      if (def.powerUse > 0 && pr < 0.999) status.push(pr === 0 ? 'no power' : 'low power');
+      if (now.cars[i]?.stocked === false) status.push('no stock');
+    }
     setText(dyn.statusText, status.length ? status.join(', ') : 'operational');
     setText(dyn.heroStatus, status.length ? status.join(' · ') : 'Operational');
     dyn.heroStatus.dataset.tone = car.hp <= 0 || car.onFire || car.boarders.length ? 'danger' : car.disabled || pr < .999 ? 'warn' : 'good';
@@ -339,7 +347,7 @@ export function createInspector(ui: UiShared): Inspector {
     const canShop = !!sim && sim.canShop();
     const cost = repairCost(car);
     const repairing = !!s.train.service?.repairing;
-    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : repairing ? 'Stop field repairs (P)' : 'Field repair fleet (P)');
+    setText(dyn.repairBtn, canShop ? cost > 0 ? `Repair (${cost} scrap)` : 'Repair (full)' : (repairing ? 'Stop field repairs' : 'Field repair fleet') + say(' (P)', ''));
     dyn.repairBtn.title = canShop ? 'Instant repair for this car' : 'Slowly repair the weakest cars to 80%; 1 scrap / 8 HP. World time continues.';
     dyn.repairBtn.disabled = canShop ? cost <= 0 || s.train.resources.scrap < 1 : !sim?.canService() || (!repairing && (!fieldRepairTarget(s) || s.train.resources.scrap <= 0));
     for (const c of dyn.crewHp) {

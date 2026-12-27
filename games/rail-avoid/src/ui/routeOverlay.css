@@ -23,15 +23,22 @@
 #ui .rv-route-overlay .rv-jm-endpoint { position: absolute; width: 44px; height: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; transform: translate(-50%, -50%); translate: none; background: #0b1420; border: 2px solid var(--line); border-radius: 50%; color: var(--line); box-shadow: 0 0 0 5px #0b142077; pointer-events: auto; white-space: normal; overflow: visible; }
 #ui .rv-route-overlay .rv-jm-endpoint:hover, #ui .rv-route-overlay .rv-jm-endpoint:focus-visible { transform: translate(-50%, -50%); box-shadow: 0 0 0 5px color-mix(in srgb, var(--line) 35%, transparent); background: #233345; }
 #ui .rv-jm-number { font: 800 18px/1 system-ui; }
-#ui .rv-jm-label { position: absolute; top: 51px; left: 50%; transform: translateX(-50%); width: 190px; display: flex; flex-direction: column; gap: 3px; text-align: center; text-shadow: 0 2px 4px #000, 0 0 12px #000; pointer-events: none; }
+#ui .rv-jm-label { position: absolute; top: 51px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 190px; display: flex; flex-direction: column; gap: 3px; text-align: center; text-shadow: 0 2px 4px #000, 0 0 12px #000; pointer-events: none; }
 #ui .rv-node-north .rv-jm-label { top: auto; bottom: 51px; }
 #ui .rv-jm-label b { font: 800 clamp(13px, 1.4vw, 18px)/1.2 Georgia, serif; color: var(--line); overflow-wrap: anywhere; }
 #ui .rv-jm-label span { font: 12px/1.3 system-ui; color: #e6e9f2; }
 #ui .rv-jm-label small { font: 10px/1.2 system-ui; text-transform: uppercase; letter-spacing: .08em; color: #b8c3d4; }
 #ui.rv-modal-open .rv-route-overlay, #ui.rv-inspector-open .rv-route-overlay { visibility: hidden; pointer-events: none; }
+/* The opening's title cards own the screen; the chooser waits for them to finish. */
+#ui.rv-cine-on .rv-route-overlay, #ui.rv-cine-on .rv-route-overlay * { visibility: hidden; pointer-events: none; }
 @media (max-width: 600px) {
   #ui .rv-route-overlay.rv-junction { left: 8px; right: 8px; top: calc(var(--rv-top-h) + 62px); bottom: calc(var(--rv-dock-h) + 16px); }
-  #ui .rv-jm-label { width: 118px; }
+  #ui .rv-jm-label { max-width: 118px; }
   #ui .rv-jm-label span { font-size: 11px; }
   #ui .rv-route-overlay .rv-junction-title { font-size: 21px; letter-spacing: .08em; }
 }
+/* Lines that meet: the earlier line shows through as dashes; a stop beside its rail is tied to it by a leader. */
+#ui .rv-rail-shared { stroke: var(--line); stroke-width: 4; stroke-dasharray: 9 9; }
+#ui .rv-rail-leader { stroke: var(--line); stroke-width: 2; stroke-dasharray: 3 3; }
+#ui .rv-rail-anchor { fill: var(--line); stroke: #07101c; stroke-width: 2; }
+#ui .rv-junction-rails .rv-branch-highlight .rv-rail-ink { stroke-width: 7; }
