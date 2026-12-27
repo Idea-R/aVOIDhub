@@ -142,7 +142,7 @@ export function createEventModal(ui: UiShared): EventModal {
     currentStep = step;
     render(def, s);
     // A conversation advances inside one fixed card, without replaying its entrance.
-    if (!alreadyOpen) ui.open('event');
+    if (!alreadyOpen) ui.open('event'); else box.scrollTop = 0;
     update(s);
     ui.focusFirst(overlay);
   }

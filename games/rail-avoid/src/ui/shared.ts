@@ -114,6 +114,8 @@ export class UiShared {
       this.stack.push(name);
     }
     show(p.el, true);
+    // the same card is used again: start at its top, not where the last one was left
+    if (p.modal) for (const n of [p.el, ...p.el.querySelectorAll('*')]) if (n.scrollTop) n.scrollTop = 0;
     this.syncLayoutClasses();
     this.animateIn(p);
     p.onOpen?.();
