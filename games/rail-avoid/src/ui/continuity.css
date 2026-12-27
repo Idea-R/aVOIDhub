@@ -11,6 +11,8 @@
 #ui.rv-title-mode .rv-notice-rail, #ui.rv-modal-open .rv-notice-rail,
 #ui.rv-inspector-open .rv-notice-rail, #ui.rv-shop-open .rv-notice-rail,
 #ui.rv-junction-active .rv-notice-rail { visibility: hidden; }
+/* below this width a tutorial card and a banner share the same spot; the tutorial card returns when the banner goes */
+@media (max-width: 900px) { #ui:has(.rv-announce) .rv-tutorial-layer { visibility: hidden; } }
 
 /* Stage completion keeps the scene visible. Low health warrants a stronger warning,
    but neither state retreats or descends without the player's choice. */

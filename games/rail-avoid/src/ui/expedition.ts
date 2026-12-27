@@ -18,12 +18,12 @@ import { el, btn, setText, setWidth, toggleClass, show, cap, focusables } from '
 import type { UiShared, AudioCue } from './shared';
 import type { SimState, ExpeditionState, ExpeditionTiming, ExpeditionActionKind } from '../core/types';
 import { SPECIALS, expeditionVoidCost } from '../sim/expedition';
-import { expeditionEnemyIntent, expeditionPositionSummary, expeditionStrikeDamage, expeditionSwapOptions, expeditionSwapRisks, expeditionTurnOrder } from '../core/expeditionRules';
+import { expeditionAfterSwap, expeditionEnemyIntent, expeditionMarkView, expeditionMove, expeditionPositionSummary, expeditionRoundLimit, expeditionStrikeDamage, expeditionSwapOptions, expeditionSwapRisks, expeditionTurnOrder } from '../core/expeditionRules';
 import { EXPEDITION } from '../core/config';
 import { gsap, D, isReduced, shake, Particles, popIn } from './motion';
 import { foeSilhouette } from './silhouettes';
 import { CREW_AVATARS, crewPortrait, setCrewPortrait } from './crewArt';
-import { withHotkey, commandKey } from './shortcuts';
+import { withHotkey, commandKey, hint, say as inputWording } from './shortcuts';
 import brassFrame from '/art/ui/expedition-brass-frame-v2.webp?url&inline';
 import ruinApproach from '/art/scenes/ruin-approach-v2.webp?url&inline';
 import buriedConcourse from '/art/scenes/buried-concourse-v2.webp?url&inline';
@@ -48,18 +48,54 @@ export interface ExpeditionScene {
 
 const PERFECT_MS = 70;
 const GOOD_MS = 180;
-const WINDUP: Record<string, number> = { thug: 0.9, hound: 0.72, shade: 1.0, brute: 1.15, fusilier: 1.05, crawler: 0.68, wraith: 1.12, sentinel: 1.2 };
+const WINDUP: Record<string, number> = { thug: 0.9, hound: 0.72, shade: 1.0, brute: 1.15, fusilier: 1.05, crawler: 0.68, wraith: 1.12, sentinel: 1.2, captain: 1.25 };
 const ACTOR_COLORS: Record<string, string> = { conductor: '#e8c170', engineer: '#ff8f3a', gunner: '#e86f6f', medic: '#6fb7e8', surveyor: '#8ee29a', mechanic: '#c98a4b', quartermaster: '#d6b4f0' };
-const FOE_COLORS: Record<string, string> = { thug: '#a3a8b8', hound: '#9a8cff', shade: '#d6b4f0', brute: '#c98a4b', fusilier: '#e8a85c', crawler: '#9a8cff', wraith: '#c9a0ff', sentinel: '#79b69b' };
+const FOE_COLORS: Record<string, string> = { thug: '#a3a8b8', hound: '#9a8cff', shade: '#d6b4f0', brute: '#c98a4b', fusilier: '#e8a85c', crawler: '#9a8cff', wraith: '#c9a0ff', sentinel: '#79b69b', captain: '#ff6b57' };
 const SCENE_ART: Record<string, string> = { ruin_approach: ruinApproach, buried_concourse: buriedConcourse, void_sanctum: voidSanctum };
 const STAGE_NAMES: Record<string, string> = { ruin_approach: 'Outer Works', buried_concourse: 'Buried Concourse', void_sanctum: 'Void Sanctum' };
 const FOE_ART: Record<string, string> = {
   thug: railThug, hound: voidHound, shade: voidShade, brute: scrapBrute,
   fusilier: ashCultFusilier, crawler: railMawCrawler, wraith: lanternWraith, sentinel: ironSentinel,
+  captain: ironSentinel, // Stand-in: the Spike Captain has no art of his own yet.
 };
+/** Scoped here with the only markup that uses it. Marked state never relies on colour or motion alone. */
+const MARK_CSS = `
+#ui .rv-exp-mark { position: absolute; top: 0; left: 50%; transform: translate(-50%, -78%); z-index: 4; display: flex; flex-direction: column; align-items: center; width: max-content; max-width: 112%; padding: 4px 10px 5px; background: #a3211a; border: 2px solid #ffd9cf; color: #fff; font-size: 12px; line-height: 1.2; font-weight: 700; text-align: center; pointer-events: none; }
+#ui .rv-exp-mark b { font: 800 16px/1.15 'Cinzel', Georgia, serif; color: #fff; }
+#ui .rv-exp-mark::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -7px; border: 7px solid transparent; border-top-color: #ffd9cf; border-bottom: 0; }
+#ui .rv-exp-mark[data-move="deflected"] { background: #6b4a12; }
+#ui .rv-exp-mark[hidden], #ui .rv-exp-markbar[hidden] { display: none; }
+#ui .rv-exp-actor.rv-marked .rv-exp-card { outline: 3px solid #ff6b57; outline-offset: 1px; }
+#ui .rv-exp-actor.rv-marked .rv-exp-card-status { color: #ffbcad; }
+#ui .rv-exp-actor.rv-marked .rv-exp-fig-authored img { filter: drop-shadow(0 0 7px #ff4a36) drop-shadow(0 6px 8px #0009); }
+#ui .rv-exp-markbar { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: min(820px, calc(100% - 24px)); padding: 7px 14px; background: #1c0c0c; border-left: 4px solid #ff6b57; border-right: 4px solid #ff6b57; color: var(--exp-paper); font-size: 13px; line-height: 1.4; text-align: center; }
+#ui .rv-exp-markbar b { display: block; color: #ffbcad; font-size: 15px; }
+#ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) .rv-exp-rally { top: 100px; }
+/* Where the stage is a grid there is no free sky, so the banner takes its own row. */
+@media (max-width: 900px) {
+  #ui .rv-exp-markbar { position: static; transform: none; width: auto; max-width: none; grid-column: 1 / -1; grid-row: 1; margin-bottom: 26px; padding: 4px 10px; font-size: 12px; line-height: 1.3; }
+  #ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); row-gap: 4px; }
+}
+@media (max-width: 520px) {
+  #ui .rv-exp-markbar { grid-row: 2; margin-bottom: 0; }
+  #ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); }
+  #ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) .rv-exp-crew { grid-row: 1; }
+  #ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) .rv-exp-foes { grid-row: 3; }
+  #ui .rv-exp-markbar b { font-size: 13px; }
+  #ui .rv-exp-mark { flex-direction: row; gap: 4px; padding: 1px 5px 2px; max-width: 118%; }
+  #ui .rv-exp-mark b { font-size: 13px; white-space: nowrap; }
+  #ui .rv-exp-stage:has(.rv-exp-markbar:not([hidden])) :is(.rv-exp-fig, .rv-exp-fig-enemy) { height: clamp(56px, 7.8vh, 80px); }
+}
+/* Landscape phones: the answers are already on the action cards, so keep only who, when and how much. */
+@media (max-height: 520px) {
+  #ui .rv-exp-markbar { margin-bottom: 0; padding-block: 2px; }
+  #ui .rv-exp-markbar span { display: none; }
+  #ui .rv-exp-mark { top: 34px; transform: translateX(-50%); flex-direction: row; gap: 4px; padding: 1px 6px 2px; }
+  #ui .rv-exp-mark b { font-size: 13px; white-space: nowrap; }
+}`;
 
 interface Pending { kind: string; turn: 'player' | 'enemy'; actorIndex: number; foeIndex: number; actionKind: ExpeditionActionKind }
-interface ActorCard { id: string; el: HTMLElement; fig: HTMLElement; hpFill: HTMLElement; hpText: HTMLElement; guard: HTMLElement; lane: HTMLElement; status: HTMLElement; sig: string }
+interface ActorCard { id: string; el: HTMLElement; fig: HTMLElement; hpFill: HTMLElement; hpText: HTMLElement; guard: HTMLElement; lane: HTMLElement; status: HTMLElement; mark: HTMLElement; sig: string }
 interface FoeCard { id: string; el: HTMLButtonElement; fig: HTMLElement; hpFill: HTMLElement; hpText: HTMLElement; stun: HTMLElement; status: HTMLElement; intent: HTMLElement; intentTarget: HTMLElement; sig: string }
 
 type Mode = 'idle' | 'menu' | 'swap' | 'timing' | 'anim' | 'intermission' | 'result';
@@ -95,10 +131,13 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
   judgeEl.hidden = true;
   const rallyEl = el('div', { class: 'rv-exp-rally', role: 'status' }, el('span', { class: 'rv-exp-rally-ico', 'aria-hidden': 'true', text: '♪' }), el('span', { text: 'RALLIED — the crew deals +50% damage this round' }));
   rallyEl.hidden = true;
+  const markTitle = el('b'), markAnswers = el('span');
+  const markBar = el('div', { class: 'rv-exp-markbar', role: 'status', 'aria-live': 'polite' }, markTitle, markAnswers);
+  markBar.hidden = true;
   const turnNodes = el('div', { class: 'rv-exp-turn-nodes' });
   const formationRules = el('div', { class: 'rv-exp-turn-order', role: 'list', 'aria-label': 'Round order: crew, then foes. Position swaps do not change turn order.' },
     el('span', { class: 'rv-exp-order-label', text: 'Turn order' }), turnNodes);
-  const stage = el('div', { class: 'rv-exp-stage' }, formationRules, crewEl, foesEl, fxLayer, ring, judgeEl, rallyEl);
+  const stage = el('div', { class: 'rv-exp-stage' }, formationRules, markBar, crewEl, foesEl, fxLayer, ring, judgeEl, rallyEl);
   const promptEl = el('div', { class: 'rv-exp-prompt', role: 'status' });
   promptEl.hidden = true;
 
@@ -132,7 +171,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       targetEl,
       el('div', { class: 'rv-exp-actions' }, strikeBtn, guardBtn, specialBtn,
         el('div', { class: 'rv-exp-utility-actions' }, swapBtn, fleeBtn)),
-      el('div', { class: 'rv-hint', text: 'Click a foe or ↑ ↓ to target · Space or the action key when the rings meet' })),
+      el('div', { class: 'rv-hint' }, hint('Click a foe or ↑ ↓ to target · Space or the action key when the rings meet', 'Tap a foe to target · tap again when the rings meet'))),
   );
   menu.hidden = true;
   const logEl = el('div', { class: 'rv-exp-log rv-panel', role: 'log', 'aria-live': 'polite', 'aria-label': 'Expedition log' });
@@ -150,7 +189,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
   stageGateEl.hidden = true;
   const swapOverlay = el('div', { class: 'rv-exp-swap-overlay', role: 'group', 'aria-label': 'Choose a formation swap' });
   swapOverlay.hidden = true;
-  const root = el('div', { class: 'rv-exp', style: `--exp-frame:url("${brassFrame}")`, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Expedition' }, bg, top, stage, promptEl, bottom, swapOverlay, stageGateEl, resultEl);
+  const root = el('div', { class: 'rv-exp', style: `--exp-frame:url("${brassFrame}")`, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Expedition' }, el('style', { text: MARK_CSS }), bg, top, stage, promptEl, bottom, swapOverlay, stageGateEl, resultEl);
 
   const particles = new Particles(motes, 70, ['109,95,214', '154,140,255', '200,120,255']);
 
@@ -200,9 +239,11 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       const guard = el('span', { class: 'rv-exp-guard', title: 'Guarding: next hit halved', text: '⛨' });
       const lane = el('span', { class: `rv-exp-lane rv-lane-${a.position}`, text: a.position });
       const status = el('span', { class: 'rv-exp-card-status', text: 'Ready' });
+      const mark = el('div', { class: 'rv-exp-mark' }, el('span'), el('b'));
+      mark.hidden = true;
       const fig = el('div', { class: 'rv-exp-fig rv-exp-fig-authored' }, el('img', { src: CREW_AVATARS[a.specialty], alt: '', 'aria-hidden': 'true', 'data-specialty': a.specialty }));
       const card = el('div', { class: 'rv-exp-actor', style: `--accent:${ACTOR_COLORS[a.specialty] ?? '#e8c170'}`, 'data-index': String(i), 'aria-label': `${a.name}, ${a.specialty}` },
-        fig,
+        fig, mark,
         el('div', { class: 'rv-exp-card' },
           status,
           el('div', { class: 'rv-exp-name' }, el('b', { text: a.name }), guard),
@@ -211,7 +252,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
         ),
         el('div', { class: 'rv-exp-downed', text: 'DOWN' }),
       );
-      return { id: a.id, el: card, fig, hpFill, hpText, guard, lane, status, sig: '' };
+      return { id: a.id, el: card, fig, hpFill, hpText, guard, lane, status, mark, sig: '' };
     });
     foeCards = xs.foes.map((f, i) => {
       const hpFill = el('i');
@@ -256,10 +297,35 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     }
   }
 
+  /** Who, when, how much, and what each answer does. All numbers come from the shared resolver. */
+  function refreshMark(xs: ExpeditionState): ReturnType<typeof expeditionMarkView> {
+    const view = expeditionMarkView(xs);
+    show(markBar, !!view);
+    if (!view) return null;
+    const { foe, move, target, marked, damage } = view;
+    const when = view.round > xs.round ? 'at the end of next round' : xs.turn === 'enemy' ? 'now' : 'at the end of this round';
+    const up = xs.actors.filter(a => !a.down && a.hp > 0);
+    if (move === 'heavy') {
+      setText(markTitle, `${target.name} is marked: ${damage.miss} damage ${when}.`);
+      setText(markAnswers, target.guard > 0
+        ? `Braced. A Good guard takes it down to ${damage.good}. The spike will stick, and ${foe.name.replace(/^The /, 'the ')} loses a turn.`
+        : [`Good timing alone: ${damage.good}.`,
+          `${target.name} guards: ${expeditionMarkView({ ...xs, actors: xs.actors.map(a => a === target ? { ...a, guard: 1 } : a) })!.damage.good}, and he loses a turn.`,
+          up.length > 1 ? `${target.name} swaps out: partner takes ${foe.atk}.` : '',
+          up.some(a => a.specialty === 'surveyor') ? 'Flare: no blow.' : ''].filter(Boolean).join(' '));
+    } else {
+      setText(markTitle, `${marked.name} stepped off the mark. ${target.name} takes ${damage.miss} ${when}.`);
+      setText(markAnswers, `A glancing blow, ${damage.good} on a Good guard. Swapping ${marked.name} back restores the heavy blow.`);
+    }
+    return view;
+  }
+
   function refresh(xs: ExpeditionState, force = false): void {
+    const live = refreshMark(xs);
     xs.actors.forEach((a, i) => {
       const c = actorCards[i]; if (!c) return;
-      const sig = `${a.hp}|${a.guard}|${a.down}|${a.position}|${xs.turn === 'player' && xs.activeActor === i && !xs.outcome}`;
+      const hit = live?.targetIndex === i ? live : null;
+      const sig = `${a.hp}|${a.guard}|${a.down}|${a.position}|${hit?.move}|${hit?.damage.miss}|${xs.turn === 'player' && xs.activeActor === i && !xs.outcome}`;
       if (!force && sig === c.sig) return;
       c.sig = sig;
       const r = a.maxHp > 0 ? a.hp / a.maxHp : 0;
@@ -269,6 +335,14 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       toggleClass(c.el, 'rv-guarding', a.guard > 0 && !a.down);
       toggleClass(c.el, 'rv-down', a.down);
       toggleClass(c.el, 'rv-active', xs.turn === 'player' && xs.activeActor === i && !a.down && !xs.outcome);
+      show(c.mark, !!hit);
+      toggleClass(c.el, 'rv-marked', hit?.move === 'heavy');
+      if (hit) {
+        c.mark.dataset.move = hit.move;
+        setText(c.mark.children[0], hit.move === 'heavy' ? '✖ Marked' : 'In the way');
+        setText(c.mark.children[1], `−${hit.damage.miss} HP`);
+      }
+      c.el.setAttribute('aria-label', `${a.name}, ${a.specialty}${hit ? `. ${hit.move === 'heavy' ? 'Marked for a heavy blow' : 'Standing in the marked spot'}: ${hit.damage.miss} damage` : ''}`);
       setText(c.status, a.down ? 'Down' : a.guard > 0 ? 'Guarding' : xs.turn === 'player' && xs.activeActor === i && !xs.outcome ? 'Your move' : 'Ready');
       c.el.style.order = String(a.position === 'front' ? 3 : a.position === 'middle' ? 2 : 1);
       c.lane.className = `rv-exp-lane rv-lane-${a.position}`;
@@ -293,10 +367,15 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       c.el.disabled = f.hp <= 0;
       const primary = intent.status === 'stunned' ? 'Stunned · no attack' : intent.status === 'defeated' ? 'Defeated'
         : intent.status === 'finished' ? 'Encounter ended' : intent.status === 'acted' ? 'Turn complete'
+        : intent.move === 'mark' ? 'Marks a target · no damage' : intent.move === 'heavy' ? `Heavy blow · ${intent.damage} damage`
         : `${intent.hits} × ${intent.damage} damage`;
-      const victim = intent.targetIndex !== null ? xs.actors[intent.targetIndex] : null;
-      const secondary = !intent.hits ? 'No incoming blow' : victim ? `Next: ${victim.name}` : `${cap(intent.range)} · ${intent.favoured} favoured`;
-      const detail = intent.nextDamage ? `Next blow: ${intent.nextDamage.miss} if missed, ${intent.nextDamage.good} on Good, ${intent.nextDamage.perfect} on Perfect. Later blows may choose another target.`
+      const promised = intent.hits && (intent.move === 'heavy' || intent.move === 'deflected') ? intent.targets[0].actor : null;
+      const victim = intent.targetIndex !== null ? xs.actors[intent.targetIndex] : promised;
+      const marking = intent.move === 'mark' && (intent.status === 'waiting' || intent.status === 'attacking');
+      const secondary = marking && !victim ? `${cap(intent.favoured)} favoured` : !intent.hits && !marking ? 'No incoming blow' : victim ? `Next: ${victim.name}` : `${cap(intent.range)} · ${intent.favoured} favoured`;
+      const detail = intent.nextDamage ? `Next blow: ${intent.nextDamage.miss} if missed, ${intent.nextDamage.good} on Good, ${intent.nextDamage.perfect} on Perfect.${intent.hits > 1 ? ' Later blows may choose another target.' : ''}`
+        : marking ? `He marks one person now and strikes them next round: ${intent.targets.map(t => `${t.actor.name} ${Math.round(t.chance * 100)}%`).join(', ')}.`
+        : promised ? `Already promised to ${promised.name}. ${f.desc}`
         : intent.hits ? `Base damage per hit, before guard and timing. Each blow chooses separately: ${intent.targets.map(t => `${t.actor.name} ${Math.round(t.chance * 100)}%`).join(', ')}.` : primary;
       setText(c.intent, primary); setText(c.intentTarget, secondary);
       c.el.dataset.intentState = intent.status;
@@ -309,7 +388,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       node.setAttribute('aria-current', t.state === 'active' ? 'step' : 'false');
       node.setAttribute('aria-label', `${t.name}: ${t.state}`);
       node.title = `${t.name} · ${t.state}`;
-      setText(node, t.name.replace(/^The /, '').replace('Ash Cult ', '').replace('Void ', '').replace('Rail-Maw ', '').replace('Iron ', '').replace('Lantern ', ''));
+      setText(node, t.name.replace(/^The /, '').replace('Ash Cult ', '').replace('Void ', '').replace('Rail-Maw ', '').replace('Iron ', '').replace('Lantern ', '').replace('Spike ', ''));
     });
     show(rallyEl, xs.rally > 0 && !xs.outcome);
     swapBtn.disabled = !expeditionSwapOptions(xs).length;
@@ -333,8 +412,10 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
   function updateTicker(xs: ExpeditionState): void {
     const lost = expeditionVoidCost(xs.rounds);
     setText(tickerText, `VOID +${EXPEDITION.voidSecondsPerRound}s / round · ${lost}s spent`);
-    setText(roundEl, String(Math.min(xs.round, EXPEDITION.maxRounds)));
-    toggleClass(ticker, 'rv-hot', xs.round >= EXPEDITION.maxRounds - 1);
+    const limit = expeditionRoundLimit(xs);
+    setText(roundEl, String(Math.min(xs.round, limit)));
+    setText(roundMax, '/ ' + limit);
+    toggleClass(ticker, 'rv-hot', xs.round >= limit - 1);
   }
 
   // ---------- menu ----------
@@ -353,9 +434,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     setText(strikeBtn.querySelector('.rv-exp-a-desc'), `${expeditionStrikeDamage(xs, a, 'good')} damage on Good · ${expeditionStrikeDamage(xs, a, 'perfect')} on Perfect.`);
     const sp = SPECIALS[a.specialty];
     setText(specialBtn.querySelector('.rv-exp-a-label'), sp?.name ?? 'Special');
-    setText(specialBtn.querySelector('.rv-exp-a-desc'), sp?.desc ?? '');
     setText(specialBtn.querySelector('.rv-exp-a-mode'), a.specialty === 'conductor' ? 'Immediate rally' : 'Timed skill');
-    specialBtn.setAttribute('aria-label', `${sp?.name ?? 'Special'} (E). ${sp?.desc ?? ''}`);
     syncTarget();
     refresh(xs, true);
     show(menu, true);
@@ -375,6 +454,18 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const xs = x();
     const f = xs?.foes[target];
     setText(targetEl, f ? `Target: ${f.name}` : 'No target');
+    const a = xs?.actors[xs.activeActor];
+    if (!xs || !a) return;
+    // Say what each action does about the live mark, on the action itself.
+    const view = expeditionMarkView(xs), sp = SPECIALS[a.specialty];
+    const mine = view?.move === 'heavy' && view.target === a;
+    const special = f?.heavy && a.specialty === 'quartermaster' ? 'He takes no bribes. An ordinary strike; no scrap spent.'
+      : view && f === view.foe && a.specialty === 'surveyor' ? 'Stun him: the marked blow is cancelled.'
+      : mine && a.specialty === 'mechanic' ? 'Strike and brace the mark. The spike sticks; he loses a turn.' : sp?.desc ?? '';
+    setText(specialBtn.querySelector('.rv-exp-a-desc'), special);
+    specialBtn.setAttribute('aria-label', `${sp?.name ?? 'Special'} (E). ${special}`);
+    setText(guardBtn.querySelector('.rv-exp-a-desc'), mine ? 'Brace the mark: half damage. The spike sticks; he loses a turn.' : 'Brace: the next blow is halved.');
+    setText(swapBtn.querySelector('.rv-exp-a-desc'), mine ? 'Step off the mark. Your partner takes a lighter blow.' : view?.move === 'heavy' ? `Trade places. Pull ${view.target.name} off the mark.` : 'Choose an ally. Uses your turn, not theirs.');
   }
   function cycleTarget(dir: number): void {
     const xs = x(); if (!xs) return;
@@ -390,14 +481,16 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const options = expeditionSwapOptions(xs);
     const percent = (n: number) => Math.round(n * 100) + '%';
     const choices = options.map((o, i) => {
+      const now = expeditionMarkView(xs), then = expeditionMarkView(expeditionAfterSwap(xs, o));
       const nextActor = { ...actor, position: o.to }, nextAlly = { ...o.ally, position: o.from };
       const b = el('button', { class: 'rv-btn rv-exp-swap-choice', type: 'button', 'data-partner': String(o.index), 'aria-label': `Swap with ${o.ally.name}. ${actor.name} to ${o.to}, ${o.ally.name} to ${o.from}. Uses ${actor.name}'s turn.` },
         el('span', { class: 'rv-exp-swap-person' }, crewPortrait(o.ally.specialty, 'rv-exp-swap-portrait'), el('b', { text: `${i + 1}. Swap with ${o.ally.name}` })),
         el('b', { text: `${actor.name}: ${o.from} → ${o.to}` }),
         el('span', { text: `${o.ally.name}: ${o.to} → ${o.from}` }),
         el('span', { text: `Good strike: ${actor.name} ${expeditionStrikeDamage(xs, actor, 'good')} → ${expeditionStrikeDamage(xs, nextActor, 'good')}; ${o.ally.name} ${expeditionStrikeDamage(xs, o.ally, 'good')} → ${expeditionStrikeDamage(xs, nextAlly, 'good')}.` }),
+        now && then ? el('b', { class: 'rv-exp-swap-mark', text: then.move === 'heavy' ? `Mark: ${then.target.name} ${now.move === 'heavy' ? 'still takes' : 'is back in line for'} the heavy blow, ${then.damage.miss}.` : `Mark: ${then.marked.name} is clear. ${then.target.name} takes ${then.damage.miss} instead of ${now.move === 'heavy' ? now.damage.miss : then.foe.heavy}.` }) : null,
         el('span', { text: expeditionPositionSummary(o.to) }),
-        el('span', { class: 'rv-exp-swap-risk', text: `Chance each blow targets ${actor.name}: ${expeditionSwapRisks(xs, o.index).map(r => `${r.name} ${percent(r.before)} → ${percent(r.after)}`).join(' · ') || 'No incoming attacks'}` }),
+        el('span', { class: 'rv-exp-swap-risk', text: `Chance each blow targets ${actor.name}: ${expeditionSwapRisks(xs, o.index).map(r => `${r.name}${r.move === 'mark' ? ' (mark only)' : ''} ${percent(r.before)} → ${percent(r.after)}`).join(' · ') || 'No incoming attacks'}` }),
       );
       b.addEventListener('click', () => {
         const live = x();
@@ -463,13 +556,14 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     if (!p) {
       if (xs.outcome) { showResult(xs); return; }
       if (xs.awaitingAdvance) { showStageGate(xs); return; }
-      if (xs.pending) { queue.push({ kind: xs.turn === 'enemy' ? (xs.pending.actorIndex < 0 ? 'skip' : 'attack') : xs.pending.kind, turn: xs.turn, actorIndex: xs.pending.actorIndex, foeIndex: xs.pending.foeIndex, actionKind: xs.pending.kind }); tryNext(); return; }
+      if (xs.pending) { queue.push({ kind: xs.turn === 'enemy' ? (xs.pending.actorIndex < 0 ? 'skip' : expeditionMove(xs, xs.foes[xs.pending.foeIndex]).move === 'mark' ? 'mark' : 'attack') : xs.pending.kind, turn: xs.turn, actorIndex: xs.pending.actorIndex, foeIndex: xs.pending.foeIndex, actionKind: xs.pending.kind }); tryNext(); return; }
       if (xs.turn === 'player') enterMenu();
       return;
     }
     busy = true;
     if (p.turn === 'player') playerAction(p, xs);
     else if (p.kind === 'skip') skipBeat(p, xs);
+    else if (p.kind === 'mark') markBeat(p, xs);
     else enemyAttack(p, xs);
   }
   function finishStep(delay: number): void {
@@ -501,6 +595,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const fc = foeCards[p.foeIndex];
     if (!actor || !ac) { resolve('miss'); finishStep(50); return; }
     const kind = p.actionKind;
+    const hadMark = expeditionMarkView(xs);
     if (kind === 'guard') {
       mode = 'anim';
       ac.el.classList.add('rv-bracing');
@@ -520,6 +615,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
         card.el.style.order = String(a.position === 'front' ? 3 : a.position === 'middle' ? 2 : 1);
         if (!isReduced()) gsap.fromTo(card.el, { opacity: .65 }, { opacity: 1, duration: .25, clearProps: 'opacity' });
       });
+      if (hadMark?.move === 'heavy' && expeditionMarkView(xs)?.move === 'deflected') showWord('OFF THE MARK', 'rv-w-stun', actorCards[hadMark.markedIndex].el);
       finishStep(520);
       return;
     }
@@ -552,6 +648,8 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       cue(t === 'perfect' ? 'perfect' : t === 'good' ? 'good' : 'miss');
       // impact: sparks + knockback on every foe that took damage, crew hop on perfect, heal glow
       r.foeDmg.forEach((d, i) => { if (d > 0) hitFoe(i, d, t); });
+      const now = x();
+      if (hadMark && now && !now.mark && !now.outcome) { showWord('MARK BROKEN', 'rv-w-stun', actorCards[hadMark.targetIndex].el); refresh(now, true); }
       r.heals.forEach((h, i) => { if (h > 0) healActor(i, h); });
       r.actorDmg.forEach((d, i) => { if (d > 0 && i === p.actorIndex) floatNum(actorCards[i].el, `-${d}`, 'rv-dmg'); });
       if (t === 'perfect' && !isReduced()) gsap.fromTo(ac.el, { y: 0 }, { y: -26, duration: 0.18, yoyo: true, repeat: 1, ease: 'power2.out', clearProps: 'transform' });
@@ -568,6 +666,8 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const ac = actorCards[p.actorIndex];
     if (!foe || !fc || !ac) { resolve('miss'); finishStep(50); return; }
     const windup = WINDUP[foe.kind] ?? 0.9;
+    const blow = expeditionMarkView(xs);
+    const braced = blow?.foe === foe && blow.move === 'heavy' && blow.target.guard > 0;
     cue('foe_windup');
     setText(promptEl, `${foe.name} winds up — GUARD ${ac.el.querySelector('b')?.textContent ?? ''}!`);
     show(promptEl, true);
@@ -583,6 +683,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       show(promptEl, false);
       const dmg = r.actorDmg[p.actorIndex] ?? 0;
       showJudge(t, ac.el, true);
+      if (braced) showWord('SPIKE STUCK', 'rv-w-stun', fc.el);
       if (t === 'perfect') { cue('block_perfect'); shieldFlash(ac.el, true); }
       else if (t === 'good') { cue('block'); shieldFlash(ac.el, false); }
       else cue('miss');
@@ -598,6 +699,25 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       else gsap.set(fc.fig, { clearProps: 'transform' });
       finishStep(760);
     });
+  }
+
+  /** The Captain spends his turn choosing. Nothing to time, but the choice must be seen. */
+  function markBeat(p: Pending, xs: ExpeditionState): void {
+    const fc = foeCards[p.foeIndex], ac = actorCards[p.actorIndex], foe = xs.foes[p.foeIndex], actor = xs.actors[p.actorIndex];
+    if (!fc || !ac || !foe || !actor) { resolve('miss'); finishStep(50); return; }
+    mode = 'anim';
+    cue('foe_windup');
+    setText(promptEl, `${foe.name} marks ${actor.name}`);
+    show(promptEl, true);
+    if (!isReduced()) gsap.fromTo(fc.fig, { x: 0 }, { x: -24, duration: 0.3, yoyo: true, repeat: 1, ease: 'power2.inOut', clearProps: 'transform' });
+    later(() => {
+      resolve('miss');
+      const after = x();
+      if (after) refresh(after, true);
+      cue('stun');
+      if (!isReduced()) popIn(ac.mark, { y: -30, scale: 1.8 }, { duration: 0.3 });
+      later(() => { show(promptEl, false); finishStep(isReduced() ? 0 : 500); }, isReduced() ? 0 : 500);
+    }, isReduced() ? 0 : 600);
   }
 
   function skipBeat(p: Pending, xs: ExpeditionState): void {
@@ -629,8 +749,8 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
     const pending = x()?.pending;
     const victim = pending ? x()?.actors[pending.actorIndex] : null;
     const incoming = pending && kind === 'guard' ? expeditionEnemyIntent(x()!, pending.foeIndex) : null;
-    setText(promptEl, incoming?.nextDamage && victim ? `${victim.name}: ${incoming.nextDamage.miss} damage · ${incoming.nextDamage.good} on Good · ${incoming.nextDamage.perfect} on Perfect · G / Space`
-      : `Time your ${label.toLowerCase()} · ${timingKey.toUpperCase()} or Space`);
+    setText(promptEl, incoming?.nextDamage && victim ? `${victim.name}: ${incoming.nextDamage.miss} damage · ${incoming.nextDamage.good} on Good · ${incoming.nextDamage.perfect} on Perfect · ${inputWording('G / Space', 'Tap')}`
+      : `Time your ${label.toLowerCase()} · ${inputWording(`${timingKey.toUpperCase()} or Space`, 'Tap')}`);
     show(promptEl, true);
     ring.dataset.key = timingKey;
     ring.hidden = false;
@@ -804,6 +924,7 @@ export function createExpedition(ui: UiShared): ExpeditionScene {
       el('div', { class: 'rv-label', text: `Stage ${xs.stage} of ${xs.stageCount} cleared` }),
       el('h2', { text: lowHealth ? 'Your Conductor is low on health' : STAGE_NAMES[nextKey] }),
       lowHealth ? el('p', { class: 'rv-exp-depth-warning', role: 'alert', text: `${conductor!.name}: ${Math.round(conductor!.hp)} / ${conductor!.maxHp} HP. Continue with these wounds, or retreat to the train.` }) : null,
+      xs.trackAttempt && xs.stage + 1 === xs.stageCount ? el('p', { text: 'The Spike Captain holds the next position. He marks one person, then strikes them a round later. Guard them, swap them out or stun him.' }) : null,
       el('p', { text: 'Wounds carry forward. Clear the final chamber to earn the reward. You can still retreat on your turn.' }),
       el('div', { class: 'rv-exp-depth-status' }, ...xs.actors.map(a => el('span', { class: a.down ? 'rv-down' : '', text: `${a.name} · ${Math.round(a.hp)} HP · ${cap(a.position)}` }))),
       el('div', { class: 'rv-actions' }, deeper, withdraw),

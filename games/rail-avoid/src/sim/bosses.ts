@@ -22,6 +22,9 @@ export type BossType = 'boss_wagon' | 'boss_brood' | 'boss_maw';
 
 // ---------- tuning ----------
 const TRIGGER_WINDOW = 3;         // columns past the trigger column in which a boss may still trigger
+const WAGON_TRIGGER_COL = 2 * REGION_W - 3;
+const WAGON_NOTICE_COL = WAGON_TRIGGER_COL - 33; // early enough that nearly every map still has a yard before the fight
+const WAGON_NOTICE_GIVEN = -1;    // boss.timer is otherwise 0 between encounters, so this survives a save
 const WAGON_DX = -60, WAGON_DY = -170;
 const WAGON_SHELL_SPEED = 300;
 const WAGON_SHELL_AOE = 30;
@@ -85,13 +88,19 @@ export function updateBosses(ctx: SimContext): void {
   const p = state.route.path[state.train.routeIndex];
   if (!p) return;
   const col = p[0];
+  if (col >= WAGON_NOTICE_COL && col < WAGON_TRIGGER_COL && b.timer !== WAGON_NOTICE_GIVEN && b.defeated.indexOf('boss_wagon') < 0) {
+    b.timer = WAGON_NOTICE_GIVEN;
+    const text = 'The Iron Wagon hunts the line ahead. Repair the locomotive and bring a cannon.';
+    ctx.bus.defer('ui:notify', { text, kind: 'warn', id: 'iron_wagon' });
+    log(state, text, 'warn');
+  }
   const want = triggerFor(col);
   if (want && b.defeated.indexOf(want) < 0) spawnBoss(ctx, want);
 }
 
 function triggerFor(col: number): BossType | null {
   if (col >= MAP_W - 3) return 'boss_maw';
-  const brood = 3 * REGION_W - 3, wagon = 2 * REGION_W - 3;
+  const brood = 3 * REGION_W - 3, wagon = WAGON_TRIGGER_COL;
   if (col >= brood && col < brood + TRIGGER_WINDOW) return 'boss_brood';
   if (col >= wagon && col < wagon + TRIGGER_WINDOW) return 'boss_wagon';
   return null;

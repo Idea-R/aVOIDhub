@@ -7,7 +7,7 @@
 #ui.rv-map-first.rv-bounties-open { --rv-left-w: 272px; }
 #ui.rv-map-first .rv-hud-top {
   display: grid;
-  grid-template-columns: 170px minmax(0, 1fr) 238px;
+  grid-template-columns: 170px minmax(0, 1fr) minmax(238px, auto);
   grid-template-rows: auto;
   gap: 6px 8px;
   padding: 6px 8px 8px;
@@ -47,6 +47,8 @@
 #ui.rv-map-first .rv-deck-operations .rv-relics { min-height: 29px; padding: 2px 4px; max-width: 120px; overflow-x: auto; }
 #ui.rv-map-first .rv-hud-tr { grid-column: 3; grid-row: 1; width: 100%; min-width: 0; margin: 0; padding: 0; align-items: stretch; }
 #ui.rv-map-first .rv-command-actions { justify-content: flex-end; gap: 4px; }
+/* large text needs more than the column's minimum: the column grows, the buttons never shrink */
+#ui.rv-map-first .rv-command-actions > * { flex: 0 0 auto; }
 #ui.rv-map-first .rv-command-actions .rv-btn { min-height: 34px; padding: 5px 8px; font-size: calc(12 * var(--u)); }
 #ui.rv-map-first .rv-speed { padding: 2px; gap: 3px; }
 #ui.rv-map-first .rv-hud-tc { grid-column: 3; grid-row: 2; width: auto; min-width: 0; padding: 0; margin: 0; display: flex; }
@@ -137,7 +139,7 @@
 
 @keyframes rv-drawer-reveal { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 1100px) {
-  #ui.rv-map-first .rv-hud-top { grid-template-columns: 135px minmax(0, 1fr) 220px; }
+  #ui.rv-map-first .rv-hud-top { grid-template-columns: 135px minmax(0, 1fr) minmax(220px, auto); }
   #ui.rv-map-first .rv-mission strong { font-size: calc(12 * var(--u)); }
   #ui.rv-map-first .rv-chips .rv-chip { grid-template-columns: 1fr; grid-template-rows: auto auto 3px; row-gap: 2px; padding: 4px 6px; }
   #ui.rv-map-first .rv-chips .rv-chip-readout { grid-row: 2; grid-column: 1; justify-content: flex-start; }
@@ -158,6 +160,8 @@
   #ui.rv-map-first .rv-mission-foot { font-size: calc(10 * var(--u)); }
   #ui.rv-map-first .rv-mission-track { display: none; }
   #ui.rv-map-first .rv-hud-tr { grid-column: 2; grid-row: 1; }
+  /* cards use most of the width here, and the Route button would sit on top of them */
+  #ui.rv-map-first.rv-modal-open .rv-left { visibility: hidden; }
   #ui.rv-map-first .rv-hud-tl { grid-column: 1 / -1; grid-row: 2; height: auto; }
   #ui.rv-map-first .rv-hud-tc { display: none; }
   #ui.rv-map-first .rv-chips .rv-chip { grid-template-columns: auto 1fr; grid-template-rows: 1fr 3px; min-height: 34px; }
@@ -175,6 +179,13 @@
 @media (max-width: 600px) {
   #ui.rv-map-first { --rv-left-w: 0px; }
   #ui.rv-map-first .rv-left { width: 92px; z-index: 4; }
+  /* a notice spans the screen here: keep it off the Route button, and spend the narrower card on its words */
+  #ui.rv-map-first .rv-notice-rail :is(.rv-toasts, .rv-announce-layer) { width: auto; margin-left: 88px; }
+  #ui.rv-map-first .rv-notice-rail .rv-announce { padding: 9px 11px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-head { letter-spacing: .16em; white-space: nowrap; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-title { margin-top: 3px; font-size: 16px; letter-spacing: .03em; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-rule { margin: 4px auto; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-body { line-height: 1.35; letter-spacing: 0; }
   #ui.rv-map-first.rv-route-open .rv-left { width: 260px; }
   #ui.rv-map-first.rv-bounties-open .rv-left { width: 260px; }
   #ui.rv-map-first.rv-route-open { --rv-left-w: 0px; }
@@ -200,6 +211,13 @@
   #ui .rv-junction-opt { min-height: 60px; }
   #ui .rv-junction-sub { font-size: 10px; }
   #ui .rv-jo-line .rv-jo-dist { flex-basis: auto; }
+}
+/* the smallest phones: with large text only 140px are left between the top bar and the Depart bar */
+@media (max-width: 360px) {
+  #ui.rv-map-first .rv-notice-rail { top: calc(var(--rv-top-h) + 5px); }
+  #ui.rv-map-first .rv-notice-rail .rv-announce { padding: 7px 8px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-title { margin-top: 1px; font-size: 15px; }
+  #ui.rv-map-first .rv-notice-rail .rv-ann-rule { height: 0; margin: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #ui .rv-route-details, #ui .rv-cars { animation: none !important; }

@@ -359,7 +359,11 @@ export type ExpeditionActionKind = 'strike' | 'guard' | 'special' | 'swap' | 'fl
 export type ExpeditionPosition = 'front' | 'middle' | 'rear';
 export type ExpeditionStageKey = 'ruin_approach' | 'buried_concourse' | 'void_sanctum';
 export interface ExpeditionActor { id: string; name: string; specialty: CrewSpecialty; hp: number; maxHp: number; guard: number; down: boolean; position: ExpeditionPosition }
-export interface ExpeditionFoe { id: string; kind: string; name: string; hp: number; maxHp: number; atk: number; speed: number; stunned: number; desc: string; range: 'melee' | 'ranged' }
+export interface ExpeditionFoe { id: string; kind: string; name: string; hp: number; maxHp: number; atk: number; speed: number; stunned: number; desc: string; range: 'melee' | 'ranged';
+  /** Marks one crew member on one turn, then lands this much base damage on the next. */
+  heavy?: number }
+/** A visible promise: `actorId`, standing in `position`, takes `foeId`'s heavy blow in `round`. */
+export interface ExpeditionMark { foeId: string; actorId: string; position: ExpeditionPosition; round: number }
 export interface ExpeditionState {
   siteId: string;
   trackAttempt?: { encounterId: string; attempt: number };
@@ -380,6 +384,8 @@ export interface ExpeditionState {
   rally: number;
   pending: { kind: ExpeditionActionKind; actorIndex: number; foeIndex: number; swapActorIndex?: number } | null;
   foeSwingsLeft?: number;
+  /** Absent in older saves and in every fight without a marking foe. */
+  mark?: ExpeditionMark;
   log: string[];
   outcome: 'won' | 'lost' | 'fled' | null;
   rewardRelic: boolean;

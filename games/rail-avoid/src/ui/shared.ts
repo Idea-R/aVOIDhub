@@ -35,6 +35,18 @@ export type AudioCue = 'windup' | 'perfect' | 'good' | 'miss' | 'block' | 'block
 
 export type NotifyKind = 'info' | 'warn' | 'good' | 'bad';
 
+/** A warning the player must get the chance to read. `current` is asked again before every showing, so it never arrives stale. */
+export interface Warning {
+  /** One warning per key: a repeat replaces the earlier one. */
+  key: string;
+  text: string;
+  kind: 'warn' | 'bad';
+  current: () => boolean;
+  ttl?: number;
+  /** Given once per run: the last to be dropped when too many are waiting. */
+  once?: boolean;
+}
+
 export class UiShared {
   readonly isDev: boolean;
   runActiveFlag = false;
@@ -217,7 +229,6 @@ export class UiShared {
    * settlement) into extra lines of the toast created within the last 2.5 s instead of a new card.
    */
   notify(text: string, kind: NotifyKind = 'info', ttl = 4200, group?: string): void {
-    const ICON: Record<NotifyKind, string> = { info: 'ℹ', warn: '⚠', good: '✓', bad: '✕' };
     const now = performance.now();
     if (group) {
       const g = this.toastGroups.get(group);
@@ -229,14 +240,24 @@ export class UiShared {
         return;
       }
     }
+    const { t, textEl } = this.addToast(text, kind);
+    const timer = this.scheduleToastOut(t, ttl);
+    if (group) this.toastGroups.set(group, { el: t, text: textEl, at: now, timer });
+  }
+  private addToast(text: string, kind: NotifyKind): { t: HTMLElement; textEl: HTMLElement } {
+    const ICON: Record<NotifyKind, string> = { info: 'ℹ', warn: '⚠', good: '✓', bad: '✕' };
     const textEl = el('span', { class: 'rv-toast-text', text });
     const t = el('div', { class: 'rv-toast rv-panel rv-k-' + kind }, el('span', { class: 'rv-toast-ico', 'aria-hidden': 'true', text: ICON[kind] }), textEl);
     this.toastsEl.appendChild(t);
-    while (this.toastsEl.children.length > 3) this.toastsEl.removeChild(this.toastsEl.firstChild!);
+    // Oldest first, but small news makes way before a warning does.
+    const warnings = new Set(Array.from(this.shownWarnings.values(), w => w.el));
+    while (this.toastsEl.children.length > 3) {
+      const all = Array.from(this.toastsEl.children) as HTMLElement[];
+      (all.find(n => n !== t && !warnings.has(n)) ?? all[0]).remove();
+    }
     this.root.classList.add('rv-has-toasts');
     gsap.fromTo(t, { opacity: 0 }, { opacity: 1, duration: D(0.2), clearProps: 'opacity' });
-    const timer = this.scheduleToastOut(t, ttl);
-    if (group) this.toastGroups.set(group, { el: t, text: textEl, at: now, timer });
+    return { t, textEl };
   }
   private scheduleToastOut(t: HTMLElement, ttl: number): number {
     const gone = () => { t.remove(); if (!this.toastsEl.children.length) this.root.classList.remove('rv-has-toasts'); };
@@ -245,6 +266,57 @@ export class UiShared {
       if (isReduced()) { gone(); return; }
       gsap.to(t, { opacity: 0, duration: 0.2, onComplete: gone });
     }, ttl);
+  }
+
+  // ---- warnings that wait to be seen ----
+  private noticesCovered = false;
+  private waitingWarnings: Warning[] = [];
+  private shownWarnings = new Map<string, { w: Warning; el: HTMLElement; until: number; timer: number }>();
+  /** Shown now if the notice lane is in view, otherwise as soon as it is and only if still true. */
+  warn(w: Warning): void {
+    this.takeDownWarning(w.key);
+    this.waitingWarnings = this.waitingWarnings.filter(x => x.key !== w.key);
+    if (this.noticesCovered) this.queueWarning(w); else this.showWarning(w);
+  }
+  /** Told every frame whether a panel or the route chooser hides the notice lane. */
+  coverNotices(on: boolean): void {
+    if (this.noticesCovered === on) return;
+    this.noticesCovered = on;
+    if (on) {
+      for (const [key, { w, until }] of Array.from(this.shownWarnings)) {
+        const left = until - performance.now();
+        this.takeDownWarning(key);
+        if (left > 1000) this.queueWarning({ ...w, ttl: Math.max(3000, left) }); // interrupted mid-read
+      }
+      return;
+    }
+    for (const w of this.waitingWarnings.splice(0)) if (w.current()) this.showWarning(w);
+  }
+  clearWarnings(): void {
+    this.waitingWarnings = [];
+    for (const key of Array.from(this.shownWarnings.keys())) this.takeDownWarning(key);
+  }
+  private queueWarning(w: Warning): void {
+    this.waitingWarnings = this.waitingWarnings.filter(x => x.current());
+    this.waitingWarnings.push(w);
+    while (this.waitingWarnings.length > 3) {
+      const i = this.waitingWarnings.findIndex(x => !x.once);
+      this.waitingWarnings.splice(Math.max(0, i), 1);
+    }
+  }
+  private showWarning(w: Warning): void {
+    const ttl = w.ttl ?? 6000;
+    const { t } = this.addToast(w.text, w.kind);
+    this.shownWarnings.set(w.key, { w, el: t, until: performance.now() + ttl, timer: this.scheduleToastOut(t, ttl) });
+  }
+  private takeDownWarning(key: string): void {
+    const shown = this.shownWarnings.get(key);
+    if (!shown) return;
+    this.shownWarnings.delete(key);
+    window.clearTimeout(shown.timer);
+    gsap.killTweensOf(shown.el);
+    shown.el.remove();
+    if (!this.toastsEl.children.length) this.root.classList.remove('rv-has-toasts');
   }
 
   // ---- confirm ----

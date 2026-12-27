@@ -1,6 +1,9 @@
 /** Typed event bus shared by sim, render, ui and audio. */
 import type { CarType, DamageClass, EnemyType, WeaponKind, WeatherKind, ResourceKey, SettlementType, CrewSpecialty } from './types';
 
+/** News of the world, named so the UI can recognise it whatever the wording. */
+export type NoticeId = 'iron_wagon' | 'burning_scrap';
+
 export interface GameEvents {
   'run:start': { seed: number };
   'run:victory': { score: number };
@@ -67,7 +70,7 @@ export interface GameEvents {
   'event:show': { defId: string };
   'event:resolved': { defId: string; option: number; summary: string };
   'tutorial:step': { step: number; text: string };
-  'ui:notify': { text: string; kind: 'info' | 'warn' | 'good' | 'bad' };
+  'ui:notify': { text: string; kind: 'info' | 'warn' | 'good' | 'bad'; id?: NoticeId };
   'ui:shake': { power: number };
   'ui:flash': { color: number; alpha: number };
   'ui:selectCar': { index: number };

@@ -10,6 +10,7 @@
 import { el, btn, hexColor } from './dom';
 import type { UiShared } from './shared';
 import { gsap, D, isReduced } from './motion';
+import { hint } from './shortcuts';
 import { LINE_COLORS } from '../core/config';
 
 export interface CineDetail { phase: 'start' | 'card' | 'end'; name: string; title?: string; subtitle?: string }
@@ -76,7 +77,7 @@ export function createCinematic(ui: UiShared, hooks: CineHooks): Cinematic {
     openingIndex = 0;
     root.hidden = false;
     root.className = 'rv-cine rv-cine-' + n;
-    skip.textContent = n === 'opening' ? 'Enter ▸ skip' : 'Skip ▸';
+    skip.replaceChildren(n === 'opening' ? hint('Enter ▸ skip', 'Tap ▸ skip') : 'Skip ▸');
     hooks.hideHud();
     gsap.killTweensOf([top, bottom, skip, card, bloom]);
     gsap.fromTo(top, { yPercent: -100 }, { yPercent: 0, duration: D(0.7), ease: 'power3.out' });

@@ -5,18 +5,138 @@
  * the dock or an open side panel.
  */
 import { el, fmtTime, clamp } from './dom';
-import type { UiShared } from './shared';
+import type { UiShared, ConfirmOpts } from './shared';
 import type { Rect } from './layout';
 import type { SimState, Settlement, ResourceKey } from '../core/types';
 import type { GameEvents } from '../core/events';
 import { CAR_DEFS } from '../core/cars';
 import { nodeMeta } from './nodes';
+import { say, hint } from './shortcuts';
 import { levelOf, levelPips } from './levels';
 import { settlementLine, lineName, lineFlavour, lineCss, lineKey } from './lines';
+import { previewTrain, powerShares, type TrainOp, type TrainEffect } from '../core/trainPreview';
+import './trainPreview.css';
 
 type Kind = 'settlement' | 'car' | 'tile' | null;
 const SHOW_DELAY = 120;
 const OFFSET = 18;
+
+// ---------- what a train change will do, shown before it is committed ----------
+type GetOp = () => TrainOp | null;
+const PREVIEW_REFRESH = 250;
+
+function effectsOf(ui: UiShared, getOp: GetOp): TrainEffect[] {
+  const s = ui.state(), op = getOp();
+  return s && op ? previewTrain(s, op)?.effects ?? [] : [];
+}
+const effectSig = (effects: TrainEffect[]): string => effects.map(e => e.tone + e.text).join('|');
+function effectList(effects: TrainEffect[]): HTMLElement {
+  return el('ul', { class: 'rv-tp-list' }, ...effects.map(e => el('li', { class: `rv-tp-${e.tone}`, 'data-kind': e.kind, text: e.text })));
+}
+
+interface PreviewCard { show(button: HTMLButtonElement, title: string, getOp: GetOp, armed: boolean): boolean; hide(button?: HTMLButtonElement): void; armedFor(button: HTMLButtonElement): boolean }
+const previewCards = new WeakMap<UiShared, PreviewCard>();
+
+/** One card per UI. It sits wholly above or below its button, ignores the pointer, and goes when the button does. */
+function previewCard(ui: UiShared): PreviewCard {
+  const known = previewCards.get(ui);
+  if (known) return known;
+  const node = el('div', { class: 'rv-train-preview rv-panel', id: 'rv-train-preview', role: 'status' });
+  node.hidden = true;
+  ui.root.appendChild(node);
+  let at: { button: HTMLButtonElement; title: string; getOp: GetOp; armed: boolean } | null = null;
+  let timer = 0, sig = '';
+
+  function hide(button?: HTMLButtonElement): void {
+    if (!at || (button && button !== at.button)) return;
+    at.button.removeAttribute('aria-describedby');
+    at.button.classList.remove('rv-tp-armed');
+    at = null; sig = '';
+    clearInterval(timer);
+    node.hidden = true;
+  }
+  function draw(): boolean {
+    if (!at) return false;
+    const { button, title, getOp, armed } = at;
+    const effects = button.isConnected && !button.disabled && button.offsetParent ? effectsOf(ui, getOp) : [];
+    if (!effects.length) { hide(); return false; }
+    const next = `${armed}|${title}|${effectSig(effects)}`;
+    if (next !== sig) {
+      sig = next;
+      node.replaceChildren(el('strong', { class: 'rv-tp-title', text: title }), effectList(effects),
+        el('span', { class: 'rv-tp-confirm' }, armed ? 'Tap again to confirm' : hint('Click to confirm', 'Tap again to confirm')));
+    }
+    node.hidden = false;
+    const r = button.getBoundingClientRect(), GAP = 8, EDGE = 8;
+    if (r.bottom < 0 || r.top > innerHeight) { hide(); return false; }
+    const above = r.top - GAP - EDGE, below = innerHeight - r.bottom - GAP - EDGE;
+    node.style.maxHeight = '';
+    const up = node.offsetHeight <= above || above >= below;
+    node.style.maxHeight = `${Math.max(0, up ? above : below)}px`;
+    node.style.left = `${clamp(r.left + r.width / 2 - node.offsetWidth / 2, EDGE, Math.max(EDGE, innerWidth - EDGE - node.offsetWidth))}px`;
+    node.style.top = `${up ? r.top - GAP - node.offsetHeight : r.bottom + GAP}px`;
+    return true;
+  }
+  window.addEventListener('pointerdown', e => { if (at && !at.button.contains(e.target as Node)) hide(); }, true);
+  window.addEventListener('scroll', () => { draw(); }, true);
+  window.addEventListener('resize', () => { draw(); });
+  const card: PreviewCard = {
+    show(button, title, getOp, armed) {
+      if (at?.button !== button) hide();
+      at = { button, title, getOp, armed };
+      if (!draw()) return false;
+      button.setAttribute('aria-describedby', node.id);
+      button.classList.toggle('rv-tp-armed', armed);
+      clearInterval(timer);
+      timer = window.setInterval(draw, PREVIEW_REFRESH);
+      return true;
+    },
+    hide,
+    armedFor: button => at?.button === button && at.armed,
+  };
+  previewCards.set(ui, card);
+  return card;
+}
+
+/**
+ * Show what a button will change. Mouse and keyboard see it on hover or focus and commit with one press. A touch has
+ * no hover, so its first tap shows the change and the second commits. If nothing would change, nothing is shown and
+ * the first tap commits.
+ */
+export function withTrainPreview(ui: UiShared, button: HTMLButtonElement, title: string, getOp: GetOp): HTMLButtonElement {
+  const card = previewCard(ui);
+  let touch = false;
+  button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') card.show(button, title, getOp, false); });
+  button.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') card.hide(button); });
+  button.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; });
+  button.addEventListener('focus', () => { if (button.matches(':focus-visible') && !card.armedFor(button)) card.show(button, title, getOp, false); });
+  button.addEventListener('blur', () => card.hide(button));
+  button.addEventListener('click', e => {
+    const tapped = touch; touch = false;
+    if (tapped && !card.armedFor(button) && card.show(button, title, getOp, true)) { e.stopImmediatePropagation(); return; }
+    card.hide(button);
+  }, true);
+  return button;
+}
+
+/** The shared yes/no dialog with the same list above its buttons, kept current while the run moves on behind it. */
+export function confirmTrainChange(ui: UiShared, opts: ConfirmOpts, getOp: GetOp): Promise<boolean> {
+  const answer = ui.confirm(opts);
+  const actions = ui.root.querySelector('.rv-confirm .rv-actions');
+  if (!actions) return answer;
+  const slot = el('div', { class: 'rv-tp-slot' });
+  actions.before(slot);
+  let sig = '';
+  const draw = (): void => {
+    const effects = effectsOf(ui, getOp), next = effectSig(effects);
+    if (next === sig) return;
+    sig = next;
+    slot.replaceChildren(...(effects.length ? [el('strong', { class: 'rv-tp-title', text: 'What changes' }), effectList(effects)] : []));
+  };
+  draw();
+  const timer = window.setInterval(draw, PREVIEW_REFRESH);
+  return answer.finally(() => clearInterval(timer));
+}
 
 export interface HoverCards {
   el: HTMLElement;
@@ -139,9 +259,9 @@ export function createHoverCards(ui: UiShared, layout: { freeZone(): Rect }): Ho
     const hpBar = el('span', { class: 'rv-hc-v' }, el('span', { class: 'rv-bar rv-hc-bar' }, el('i', { style: `width:${Math.round(hpR * 100)}%;background:${hpR < 0.3 ? 'var(--danger)' : hpR < 0.6 ? 'var(--gold)' : 'var(--good)'}` })), el('span', { text: `${Math.ceil(car.hp)}/${car.maxHp}` }));
     rows.push(row('HP', hpBar));
     rows.push(row('Heat', `${Math.round(car.heat)}${car.onFire ? ' · ON FIRE' : car.heat >= 80 ? ' · damaging' : ''}`, car.onFire || car.heat >= 80 ? 'rv-danger-text' : ''));
-    if (def.powerUse > 0) { const pr = Math.round((car.derived?.powerRatio ?? 1) * 100); rows.push(row('Power', `${pr}%${pr < 100 ? ' brownout' : ''}`, pr < 100 ? 'rv-danger-text' : '')); }
+    if (def.powerUse > 0) { const pr = Math.round((powerShares(s).get(car.id) ?? 1) * 100); rows.push(row('Power', pr === 0 && car.hp > 0 && !car.disabled ? 'NO POWER' : `${pr}%${pr < 100 ? ' brownout' : ''}`, pr < 100 ? 'rv-danger-text' : '')); }
     else if (def.powerGen > 0) rows.push(row('Power', `generator +${def.powerGen + (lvl - 1)}`));
-    if (def.weapon && def.weapon.ammoPerShot > 0) rows.push(row('Ammo', car.derived?.hasAmmoSupply ? 'shared stock' : 'OUT OF AMMO', car.derived?.hasAmmoSupply ? 'rv-good-text' : 'rv-danger-text'));
+    if (def.weapon && def.weapon.ammoPerShot > 0) rows.push(row('Ammo', car.derived?.hasAmmoSupply ? 'shared stock' : 'NO STOCK', car.derived?.hasAmmoSupply ? 'rv-good-text' : 'rv-danger-text'));
     else if (def.type === 'foundry') rows.push(row('Ammo', 'produces shared stock'));
     if (car.boarders.length) rows.push(row('Boarders', `${car.boarders.length} aboard`, 'rv-danger-text'));
     if (def.passengerCap > 0) rows.push(row('Passengers', `${car.passengers} / ${def.passengerCap + (lvl - 1) * 4}`));
@@ -171,7 +291,7 @@ export function createHoverCards(ui: UiShared, layout: { freeZone(): Rect }): Ho
         else if (t?.terrain === 'mountain') why = 'Mountain — impassable';
       }
       // A non-adjacent tile is a route destination, not an invalid click.
-      if (why === 'Not adjacent to the plan') text = '⌖ Click to route here · existing rail first';
+      if (why === 'Not adjacent to the plan') text = say('⌖ Click to route here · existing rail first', '⌖ Tap to route here · existing rail first');
       else { text = '✕ ' + why; tone = 'rv-no'; }
     } else if (p.free) { text = 'FREE · old rail'; tone = 'rv-free'; }
     else text = `${p.cost} rail${p.cost === 1 ? '' : 's'}`;

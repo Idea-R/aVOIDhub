@@ -7,6 +7,7 @@ import type { UiShared } from './shared';
 import type { SimState } from '../core/types';
 import { relicDef, type RelicDef } from '../core/relics';
 import { gsap, D, isReduced, rowsIn, shake } from './motion';
+import { hint } from './shortcuts';
 
 export interface RelicModal { el: HTMLElement; show(): void; update(s: SimState): void; gamepad(button: number): boolean }
 
@@ -52,7 +53,7 @@ export function createRelicModal(ui: UiShared, hooks: { relicBarAnchor(): HTMLEl
       el('h2', { text: 'Choose a relic' }),
       el('p', { class: 'rv-relic-lead', text: 'One permanent passive for the rest of the run. The other two are lost.' }),
       row,
-      el('div', { class: 'rv-hint', text: 'Press 1-3 or click a card. Left / right to browse, Enter to take.' }),
+      el('div', { class: 'rv-hint' }, hint(`Press 1-${defs.length} or click a card. Left / right to browse, Enter to take.`, 'Tap a card to take it.')),
     );
   }
 
