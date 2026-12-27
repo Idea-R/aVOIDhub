@@ -39,6 +39,7 @@ import { CAR_DEFS } from '../core/cars';
 import { ENEMY_DEFS } from '../core/enemies';
 import { REGION_NAMES } from '../core/config';
 import './continuity.css';
+import './phoneScreens.css';
 
 export interface UiApi {
   update(dt: number): void;

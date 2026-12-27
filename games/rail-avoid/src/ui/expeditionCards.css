@@ -193,7 +193,7 @@
   #ui .rv-exp-card { padding: 8px 9px; }
   #ui .rv-exp-name { font-size: 11px; }
 }
-@media (max-height: 600px) and (min-width: 601px) {
+@media (max-height: 600px) and (min-width: 521px) {
   #ui .rv-exp-top { padding-block: 6px; }
   #ui .rv-exp-stage { padding-bottom: 8px; }
   #ui .rv-exp-actor .rv-exp-fig-authored img, #ui .rv-exp-fig-enemy { max-height: 105px; }
@@ -204,7 +204,7 @@
 #ui.rv-contrast .rv-exp-card, #ui.rv-contrast .rv-exp-action, #ui.rv-contrast .rv-exp-menu-head, #ui.rv-contrast .rv-crewpick { background: #000; --exp-muted: #e6e9f2; --exp-paper: #fff; }
 
 /* Shallow windows need a compact hand, not a smaller-font copy of the tall layout. */
-@media (max-height: 520px) and (min-width: 601px) {
+@media (max-height: 520px) and (min-width: 521px) {
   #ui .rv-exp-menu { grid-template-columns: minmax(0, 1fr); }
   #ui .rv-exp-menu-head { display: none; }
   #ui .rv-exp-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }

@@ -103,6 +103,8 @@ export function updateVoid(ctx: SimContext): void {
     const cohesion = (mean - v.front[r]) * 0.02;
     v.front[r] += (speed * wob + cohesion) * dt;
   }
+  // Only the Maw tears rifts. Left open after its death they could keep the gate, or all track to it, swallowed for good.
+  if (state.boss.gateOpen && v.rifts.length) closeRifts(state);
   // rifts grow
   for (const rift of v.rifts) {
     if (state.time < rift.openAt) continue;
@@ -167,4 +169,19 @@ export function updateVoid(ctx: SimContext): void {
   }
   ctx.bus.defer('void:advance', { x: voidFrontAt(state, loco.y) });
   void MAP_W;
+}
+
+/** Give back the ground rifts swallowed, except where the front itself has passed. */
+function closeRifts(state: SimState): void {
+  const v = state.void;
+  for (const t of state.tiles) {
+    if (!t.void) continue;
+    const w = hexToWorld(t.col, t.row);
+    if (w.x + HEX_R * 0.4 < v.front[t.row]) continue;
+    if (!v.rifts.some(r => { const c = hexToWorld(r.col, r.row); return Math.hypot(c.x - w.x, c.y - w.y) < r.radius; })) continue;
+    t.void = false; t.voidAt = -1;
+    const s = t.settlementId ? state.settlements.find(x => x.id === t.settlementId) : undefined;
+    if (s?.consumed) { s.consumed = false; state.stats.settlementsLost--; }
+  }
+  v.rifts = [];
 }

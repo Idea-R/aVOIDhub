@@ -14,7 +14,7 @@ import { initWeather, initVoid, updateWeather, updateDayNight, updateVoid, voidD
 import { updateEvents, chooseEventOption } from './simEvents';
 import { cancelExpeditionPreparation } from './conversations';
 import { inspectTrackEncounter, placeTrackAmbush } from './trackEncounters';
-import { onArrive, updateStop, depart, buyCar, sellCar, repairCar, repairAll, closeShop, canShop, upgradeCar, upgradeCost, upgradeLoco, locoUpgradeCost } from './settlements';
+import { currentSettlement, onArrive, updateStop, depart, buyCar, sellCar, repairCar, repairAll, closeShop, canShop, upgradeCar, upgradeCost, upgradeLoco, locoUpgradeCost } from './settlements';
 import { updateCombat, onTrainEnterTile, clearEnemies } from './combat';
 import { initDirector, updateDirector, spawnWave } from './waves';
 import { initBoss, updateBosses, spawnBoss } from './bosses';
@@ -122,6 +122,8 @@ export class Sim implements SimApi {
     updateDayNight(ctx);
     updateWeather(ctx);
     updateTrain(ctx, (c, r) => this.onEnterTile(c, r));
+    // The Maw can fall while the train stands on the gate itself; there is no tile left to enter.
+    if (s.boss.gateOpen && s.train.stopped && s.phase === 'running') { const here = currentSettlement(ctx); if (here?.type === 'terminus') { here.visited = true; this.victory(); } }
     if (this.checkEnd()) return;
     updateStop(ctx);
     updateCombat(ctx);

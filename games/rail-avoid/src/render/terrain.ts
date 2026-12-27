@@ -16,7 +16,9 @@ import { TEX_SCALE } from './textures';
 import type { RenderSettings } from './settings';
 
 interface DecorItem { key: string; x: number; y: number; scale: number; flip: boolean; alpha: number; }
-interface LiveTree { img: Phaser.GameObjects.Image; phase: number; amp: number; }
+interface LiveTree { img: Phaser.GameObjects.Image; phase: number; amp: number; band: number; }
+/** One column band of the map and the textures it is drawn into. */
+interface Band { rt: Phaser.GameObjects.RenderTexture; drt: Phaser.GameObjects.RenderTexture | null; c0: number; c1: number; x0: number; }
 
 /** Decor stamped into the terrain itself (never hidden by the zoom LOD). */
 const TERRAIN_DECOR = new Set(['peak', 'ripple']);
@@ -29,6 +31,9 @@ export class TerrainLayer {
   private built = false;
   private trees: LiveTree[] = [];
   private swaying = false;
+  private bands: Band[] = [];
+  private drawBand: ((band: number, density: number, liveTrees: boolean) => void) | null = null;
+  private restyling: { density: number; liveTrees: boolean; next: number } | null = null;
   public waterTiles: Array<{ x: number; y: number; v: number }> = [];
   public crystalTiles: Array<{ x: number; y: number; v: number }> = [];
   public bounds = { x0: 0, y0: 0, x1: 0, y1: 0 }; // projected world bounds of the map
@@ -45,6 +50,7 @@ export class TerrainLayer {
     for (const t of this.trees) t.img.destroy();
     this.trees = [];
     this.waterTiles = []; this.crystalTiles = [];
+    this.bands = []; this.drawBand = null; this.restyling = null;
     this.built = false;
   }
 
@@ -83,6 +89,10 @@ export class TerrainLayer {
     this.bounds = { x0: -HEX_R, y0: yMinU * ISO_Y, x1: hexToWorld(mapW - 1, 0).x + HEX_R, y1: yMaxU * ISO_Y };
 
     // bands of at most ~1300 px so every RenderTexture stays far below GPU texture limits
+    this.drawBand = (band, density, trees) => {
+      const b = this.bands[band];
+      this.drawChunk(b.rt, b.drt, state, b.c0, b.c1, b.x0, yTop, noDecor, density, trees, roads, band);
+    };
     const chunkCols = Math.max(1, Math.min(REGION_W, 24));
     for (let c0 = 0; c0 < mapW; c0 += chunkCols) {
       const c1 = Math.min(mapW, c0 + chunkCols);
@@ -107,9 +117,30 @@ export class TerrainLayer {
         this.decorLayer.add(drt);
         this.decorRts.push(drt);
       } catch (e) { console.warn('[render] decor RT failed', e); drt = null; }
-      this.drawChunk(rt, drt, state, c0, c1, x0, yTop, noDecor, decorDensity, liveTrees, roads);
+      this.bands.push({ rt, drt, c0, c1, x0 });
+      this.drawBand(this.bands.length - 1, decorDensity, liveTrees);
     }
     this.built = true;
+  }
+
+  /** Redraw the map for another quality level, one band per frame: all at once is a visible freeze. */
+  restyle(density: number, liveTrees: boolean): void {
+    if (this.built) this.restyling = { density, liveTrees, next: 0 };
+  }
+
+  /** Per frame: the next band waiting to be redrawn, into the textures it already has. */
+  private restyleNext(): void {
+    const job = this.restyling;
+    if (!job || !this.drawBand) return;
+    const band = job.next++;
+    if (job.next >= this.bands.length) this.restyling = null;
+    const { rt, drt } = this.bands[band];
+    for (const t of this.trees) if (t.band === band) t.img.destroy();
+    this.trees = this.trees.filter(t => t.band !== band);
+    const water = this.waterTiles, crystal = this.crystalTiles; // the ground is the same, only its decor changes
+    this.waterTiles = []; this.crystalTiles = [];
+    rt.clear(); drt?.clear();
+    try { this.drawBand(band, job.density, job.liveTrees); } finally { this.waterTiles = water; this.crystalTiles = crystal; }
   }
 
   /** Zoom LOD: hide baked trees/rocks and live trees when zoomed far out (terrain stays). */
@@ -121,7 +152,7 @@ export class TerrainLayer {
   }
 
   private drawChunk(rt: Phaser.GameObjects.RenderTexture, drt: Phaser.GameObjects.RenderTexture | null, state: SimState, c0: number, c1: number, ox: number, oy: number,
-    noDecor: Set<string>, density: number, liveTrees: boolean, roads: Array<[number, number, number, number]>): void {
+    noDecor: Set<string>, density: number, liveTrees: boolean, roads: Array<[number, number, number, number]>, band: number): void {
     const mapW = state.mapW, mapH = state.mapH;
     const tiles: Tile[] = [];
     for (let row = 0; row < mapH; row++) for (let col = c0; col < c1; col++) {
@@ -337,12 +368,13 @@ export class TerrainLayer {
       const img = this.scene.add.image(t.x, t.y, t.key).setOrigin(0.5, 1).setScale(TEX_SCALE * t.scale * (t.flip ? -1 : 1), TEX_SCALE * t.scale);
       img.setDepth(t.y).setVisible(this.decorShown);
       this.decorLayer.add(img);
-      this.trees.push({ img, phase: Math.random() * Math.PI * 2, amp: 0.025 + Math.random() * 0.02 });
+      this.trees.push({ img, phase: Math.random() * Math.PI * 2, amp: 0.025 + Math.random() * 0.02, band });
     }
   }
 
   /** Per-frame tree sway (only at zoom >= 0.8, high quality, not reduced motion). */
   update(timeSec: number, view: Phaser.Geom.Rectangle, zoom: number, settings: RenderSettings): void {
+    this.restyleNext();
     const sway = zoom >= 0.8 && settings.quality === 'high' && !settings.reducedMotion;
     if (!sway) {
       if (this.swaying) { for (const t of this.trees) t.img.setRotation(0); this.swaying = false; }

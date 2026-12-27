@@ -188,6 +188,7 @@ export function destroyCar(ctx: SimContext, idx: number, source: string): void {
     t.cars.splice(idx, t.cars.length - idx);
   } else {
     t.cars.splice(idx, 1);
+    for (const e of state.enemies) if (e.boardedCar > idx) e.boardedCar--;
   }
   fixCrewIndices(state, idx);
   recomputeCapacity(state);
