@@ -24,7 +24,7 @@ import { createTutorial } from './tutorial';
 import { createInput } from './input';
 import { createMoodDriver } from './mood';
 import { createCinematic } from './cinematic';
-import { createLayout } from './layout';
+import { createLayout, isCramped } from './layout';
 import { confirmTrainChange, createHoverCards } from './hovercards';
 import { createRelicModal } from './relics';
 import { createBountyTracker } from './bounties';
@@ -80,7 +80,7 @@ export function createUI(ctx: AppContext): UiApi {
       { el: strip.el, side: 'above' },
     ];
     return map[step] ?? { el: a.status, side: 'below' };
-  }, () => layout.freeZone(), () => {
+  }, () => layout.freeZone(), () => layout.room(), () => {
     const t = ui.state()?.train;
     return hud.junctionVisible() || (!!t?.stopped && t.stopReason === 'junction');
   });
@@ -424,6 +424,8 @@ export function createUI(ctx: AppContext): UiApi {
       const covered = ui.anyModal() || ui.isOpen('inspector') || ui.isOpen('shop') || hud.junctionVisible() || !!ui.view()?.isCinematicPlaying();
       ui.coverNotices(covered); // first: a warning that was waiting goes ahead of a banner
       announcer.hold(covered || bannerCrowded());
+      ui.placeNotices(layout.room);
+      if (isCramped() && tutorial.visible()) tutorial.reposition(); // step off a drawer in the frame it opens
       if (s.phase !== lastPhase) handlePhase(s.phase);
       if (now - hudAt >= 100) { hudAt = now; hud.update(s, now); layout.update(s); cards.update(); if (ui.isOpen('expedition')) expedition.update(s); }
       if (now - stripAt >= 200) { stripAt = now; strip.update(s); bounties.update(s); if (ui.isOpen('inspector')) inspector.update(s); }

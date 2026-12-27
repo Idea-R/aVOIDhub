@@ -1,6 +1,12 @@
 /* One stationary notice lane. New information doesn't shove another card sideways. */
 #ui .rv-notice-rail { position: absolute; top: calc(var(--rv-top-h) + 12px); right: 12px; width: min(400px, calc(100% - 24px)); z-index: 5; pointer-events: none; }
 #ui .rv-notice-rail .rv-announce-layer, #ui .rv-notice-rail .rv-toasts { position: static; width: 100%; margin: 0; }
+/* waiting its turn on a small screen: measured, not seen (shared.ts placeNotices) */
+#ui .rv-notice-rail .rv-toasts { position: relative; top: 0; right: 0; }
+#ui .rv-notice-rail .rv-toast.rv-waiting { position: absolute; top: 0; right: 0; visibility: hidden; }
+/* no free lane: over the supply figures, where there is nothing to press */
+#ui.rv-map-first .rv-notice-rail.rv-on-deck .rv-toasts { margin-left: 0; }
+#ui .rv-notice-rail.rv-on-deck .rv-toast { padding: 5px 10px; line-height: 1.3; }
 #ui .rv-notice-rail .rv-announce-layer { margin-bottom: 10px; }
 #ui .rv-notice-rail .rv-announce-layer:empty { display: none; }
 #ui .rv-notice-rail .rv-announce { width: 100%; padding: 12px 20px; will-change: opacity; }
@@ -13,6 +19,20 @@
 #ui.rv-junction-active .rv-notice-rail { visibility: hidden; }
 /* below this width a tutorial card and a banner share the same spot; the tutorial card returns when the banner goes */
 @media (max-width: 900px) { #ui:has(.rv-announce) .rv-tutorial-layer { visibility: hidden; } }
+
+/* The tutorial card on a phone: tighter, its buttons always in reach, and out of the way while there is no room for it. */
+#ui .rv-tutorial-layer.rv-aside { visibility: hidden; }
+#ui .rv-tutorial-layer.rv-on-deck { z-index: 4; }
+#ui .rv-small-screen .rv-coach { padding: 8px 10px; gap: 5px; }
+#ui .rv-small-screen .rv-coach > :not(.rv-coach-text) { flex: 0 0 auto; }
+#ui .rv-small-screen .rv-coach-text { font-size: 13px; line-height: 1.35; min-height: 0; overflow-y: auto; }
+#ui .rv-small-screen .rv-coach-text.rv-more { mask-image: linear-gradient(#000 calc(100% - 22px), #0003); }
+#ui .rv-small-screen .rv-coach-dots { gap: 2px; }
+#ui .rv-tutorial-layer.rv-on-deck .rv-coach-dots { display: none; }
+#ui .rv-tutorial-layer.rv-on-deck .rv-coach { gap: 3px; padding-block: 6px; }
+#ui .rv-tutorial-layer.rv-wide .rv-coach { display: grid; width: 560px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; column-gap: 10px; }
+#ui .rv-tutorial-layer.rv-wide .rv-actions { grid-area: 1 / 2 / 3 / 3; flex-direction: column; align-self: center; gap: 4px; }
+#ui .rv-tutorial-layer.rv-on-deck .rv-btn { min-height: 34px; padding-block: 4px; }
 
 /* Stage completion keeps the scene visible. Low health warrants a stronger warning,
    but neither state retreats or descends without the player's choice. */

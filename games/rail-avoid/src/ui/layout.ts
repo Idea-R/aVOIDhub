@@ -9,11 +9,18 @@ import type { SimState } from '../core/types';
 
 export interface Rect { left: number; top: number; right: number; bottom: number }
 
+/** Where notices and cards may go on a small screen without lying on anything the player opened or needs to press. */
+export interface Room { lane: Rect | null; /** The supply figures: nothing to press there. */ deck: Rect; drawer: boolean }
+/** Phones and upright tablets: notices, cards, drawers and the train strip compete for the same space. */
+export const isCramped = (): boolean => window.innerWidth <= 900 || window.innerHeight <= 500;
+
 export interface Layout {
   /** Called every UI tick with the current state (null on the title screen). */
   update(s: SimState | null): void;
   /** Viewport minus top bar, dock, left column and any open right panel. */
   freeZone(): Rect;
+  /** The same for notices and the tutorial card on a small screen, measured live; null on a large one. */
+  room(): Room | null;
   /** Force a re-measure (after panels open/close, resize). */
   measure(): void;
   destroy(): void;
@@ -87,8 +94,20 @@ export function createLayout(ui: UiShared, zones: { top: HTMLElement; dock: HTML
     return { left: Math.min(leftW, vw * 0.3) + 8, top: topH + 8, right: right - 8, bottom: dockTop - 8 };
   }
 
+  function room(): Room | null {
+    if (!isCramped()) return null;
+    const top = zones.top.getBoundingClientRect(), dock = zones.dock.getBoundingClientRect(), side = zones.left.getBoundingClientRect();
+    const deck = root.querySelector('.rv-chips')?.getBoundingClientRect() ?? top;
+    const lane = { left: side.right, top: top.bottom, right: freeZone().right, bottom: (dock.height ? dock.top : window.innerHeight) - 4 };
+    return {
+      lane: lane.right - lane.left >= 200 && lane.bottom > lane.top ? lane : null,
+      deck: { left: deck.left, top: deck.top, right: deck.right, bottom: top.bottom },
+      drawer: root.classList.contains('rv-route-open') || root.classList.contains('rv-bounties-open'),
+    };
+  }
+
   return {
-    update, freeZone, measure,
+    update, freeZone, room, measure,
     destroy() { ro?.disconnect(); if (roRaf) cancelAnimationFrame(roRaf); window.removeEventListener('resize', onResize); unsub(); },
   };
 }
