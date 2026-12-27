@@ -7,6 +7,7 @@ import { MAX_CARS, TRAIN } from '../core/config';
 import { gsap, D, isReduced, popIn, shake } from './motion';
 import { levelOf, ROMAN } from './levels';
 import { carArtFor } from './carArt';
+import { powerShares } from '../core/trainPreview';
 
 const CREW_CODE: Record<CrewSpecialty, string> = { engineer: 'EN', gunner: 'GU', medic: 'MD', surveyor: 'SV', mechanic: 'MC', quartermaster: 'QM', conductor: 'CD' };
 
@@ -224,16 +225,15 @@ export function createStrip(ui: UiShared, hooks: StripHooks = {}): Strip {
     }
   }
 
-  function badgesFor(car: Car, i: number): string {
+  function badgesFor(car: Car, i: number, pr: number): string {
     const def = CAR_DEFS[car.type];
     const parts: string[] = [];
     if (def.powerUse > 0) {
-      const pr = car.derived?.powerRatio ?? 1;
-      parts.push(`<span class="rv-badge rv-power${pr < 0.999 ? ' rv-dimmed' : ''}" title="Power ${Math.round(pr * 100)}%">PWR ${Math.round(pr * 100)}%</span>`);
+      parts.push(`<span class="rv-badge rv-power${pr < 0.999 ? ' rv-dimmed' : ''}" title="Power ${Math.round(pr * 100)}%">${pr === 0 && car.hp > 0 && !car.disabled ? 'NO POWER' : `PWR ${Math.round(pr * 100)}%`}</span>`);
     }
     if (def.weapon && def.weapon.ammoPerShot > 0) {
       const has = !!car.derived?.hasAmmoSupply;
-      parts.push(`<span class="rv-badge rv-ammo${has ? '' : ' rv-noammo'}" title="${has ? 'Connected to shared ammo stock' : 'Not enough shared ammo for the next shot'}">${has ? 'AMMO READY' : 'OUT OF AMMO'}</span>`);
+      parts.push(`<span class="rv-badge rv-ammo${has ? '' : ' rv-noammo'}" title="${has ? 'Connected to shared ammo stock' : 'Not enough shared ammo for the next shot'}">${has ? 'AMMO READY' : 'NO STOCK'}</span>`);
     }
     if (car.boarders.length > 0) parts.push(`<span class="rv-badge rv-boarders" title="${car.boarders.length} boarders inside">BOARDERS ${car.boarders.length}</span>`);
     if (car.onFire) parts.push('<span class="rv-badge rv-fireb" title="On fire">FIRE</span>');
@@ -250,15 +250,17 @@ export function createStrip(ui: UiShared, hooks: StripHooks = {}): Strip {
     const crewByCar = new Map<number, Crew>();
     for (const c of s.train.crew) if (c.carIndex >= 0) crewByCar.set(c.carIndex, c);
     const readyCount = s.train.crew.filter(c => c.carIndex < 0).length;
+    const power = powerShares(s);
     for (let i = 0; i < chips.length; i++) {
       const car = cars[i]; const ch = chips[i];
       if (!car) continue;
       const def = CAR_DEFS[car.type];
+      const pr = power.get(car.id) ?? 1;
       const hpR = car.maxHp > 0 ? car.hp / car.maxHp : 0;
       const crewMember = crewByCar.get(i);
       const crewSpec = crewMember?.specialty;
       const lvl = levelOf(car);
-      const sig = [Math.round(hpR * 100), Math.round(car.heat), Math.round((car.derived?.powerRatio ?? 1) * 100), car.derived?.hasAmmoSupply ? 1 : 0,
+      const sig = [Math.round(hpR * 100), Math.round(car.heat), Math.round(pr * 100), car.derived?.hasAmmoSupply ? 1 : 0,
         car.boarders.length, car.onFire ? 1 : 0, car.disabled ? 1 : 0, car.passengers, crewMember?.id ?? '', readyCount, sel === i ? 1 : 0, car.derived?.marinesEngaged ? 1 : 0, lvl, car.maxHp].join(',');
       if (sig === ch.sig) continue;
       ch.sig = sig;
@@ -272,9 +274,9 @@ export function createStrip(ui: UiShared, hooks: StripHooks = {}): Strip {
       const hue = Math.round(48 - 48 * Math.min(1, car.heat / TRAIN.heatFireAt));
       const heatBg = car.heat >= TRAIN.heatFireAt ? 'var(--danger)' : `hsl(${hue} 92% 56%)`;
       if (ch.heatFill.style.background !== heatBg) ch.heatFill.style.background = heatBg;
-      const html = badgesFor(car, i);
+      const html = badgesFor(car, i, pr);
       if (ch.badges.innerHTML !== html) ch.badges.innerHTML = html;
-      const state = car.hp <= 0 ? 'Destroyed' : car.onFire ? 'Fire aboard' : car.boarders.length ? 'Boarded' : car.disabled ? 'Offline' : def.weapon && def.weapon.ammoPerShot > 0 && !car.derived?.hasAmmoSupply ? 'Out of ammo' : (def.powerUse > 0 && (car.derived?.powerRatio ?? 1) < .999) ? 'Brownout' : 'Operational';
+      const state = car.hp <= 0 ? 'Destroyed' : car.onFire ? 'Fire aboard' : car.boarders.length ? 'Boarded' : car.disabled ? 'Offline' : def.weapon && def.weapon.ammoPerShot > 0 && !car.derived?.hasAmmoSupply ? 'No stock' : (def.powerUse > 0 && pr < .999) ? pr === 0 ? 'No power' : 'Brownout' : 'Operational';
       setText(ch.state, state);
       if (crewMember && crewSpec) {
         ch.crew.hidden = false;

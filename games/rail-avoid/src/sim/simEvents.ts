@@ -67,24 +67,29 @@ export function chooseEventOption(ctx: SimContext, index: number, expectedStep?:
   const morale = (d: number) => { t.morale = Math.max(0, Math.min(100, t.morale + d)); };
   // Stores can be full, so report what actually came aboard.
   const gain = (key: ResourceKey, amount: number) => `+${Math.round(addResource(ctx, key, amount))} ${key}`;
+  // Fewer may be aboard than the event wants, so name the number that actually left.
+  const lose = (count: number, cause: string) => {
+    const n = removePassengers(ctx, count, cause);
+    return `${['no', 'one', 'two', 'three', 'four', 'five'][n]} passenger${n === 1 ? '' : 's'}`;
+  };
   switch (def.id + ':' + index) {
     case 'stowaway:0': addCrew(state, 'surveyor', 'Wren'); addResource(ctx, 'food', -4); summary = 'Wren the surveyor joins the crew.'; ctx.bus.defer('crew:joined', { specialty: 'surveyor', name: 'Wren' }); break;
     case 'stowaway:1': addResource(ctx, 'coal', 6); summary = 'She shovels coal until the next stop.'; break;
     case 'stowaway:2': morale(-5); summary = 'She will leave at the next stop.'; break;
     case 'sickness:0': morale(10); summary = 'The medical car treats the fever.'; break;
     case 'sickness:1': addResource(ctx, 'food', -6); if (rng.chance(0.5)) { removePassengers(ctx, 1, 'fever'); summary = 'One passenger did not recover.'; } else summary = 'Everyone pulls through.'; break;
-    case 'sickness:2': removePassengers(ctx, 3, 'quarantine'); morale(-10); summary = 'Three passengers left behind in quarantine.'; break;
+    case 'sickness:2': summary = `Left behind in quarantine: ${lose(3, 'quarantine')}.`; morale(-10); break;
     case 'hungry:0': addResource(ctx, 'food', -8); morale(12); summary = 'A proper meal. Spirits lift.'; break;
-    case 'hungry:1': morale(-15); if (t.morale < 25 && rng.chance(0.5)) { removePassengers(ctx, 2, 'riot'); summary = 'A scuffle in the coach. Two passengers are gone.'; } else summary = 'Grumbling, but order holds.'; break;
-    case 'hungry:2': morale(-5); state.stats.eventsResolved; summary = 'They will hold you to the promise of a farm.'; break;
+    case 'hungry:1': morale(-15); if (t.morale < 25 && rng.chance(0.5)) summary = `A scuffle in the coach. Gone by morning: ${lose(2, 'riot')}.`; else summary = 'Grumbling, but order holds.'; break;
+    case 'hungry:2': morale(-5); summary = 'They will hold you to the promise of a farm.'; break;
     case 'volunteer:0': addCrew(state, 'gunner', 'Sgt. Okoro'); ctx.bus.defer('crew:joined', { specialty: 'gunner', name: 'Sgt. Okoro' }); summary = 'A veteran gunner joins.'; break;
     case 'volunteer:1': morale(3); summary = 'He returns to his seat, a little proud.'; break;
     case 'childs_map:0': addResource(ctx, 'rails', 8); summary = 'A cache of rails, right where she said.'; break;
     case 'childs_map:1': addResource(ctx, 'food', -2); addResource(ctx, 'rails', 12); summary = 'A sweet deal: 12 rails.'; break;
     case 'mutiny:0': morale(8); summary = 'The sleeper crew talks them down.'; break;
     case 'mutiny:1': addResource(ctx, 'scrap', -12); morale(4); summary = 'Bought peace with scrap.'; break;
-    case 'mutiny:2': removePassengers(ctx, 4, 'mutiny'); morale(-8); summary = 'Four passengers walk west.'; break;
-    case 'salvage:0': addResource(ctx, 'scrap', 14); addResource(ctx, 'ammo', 10); t.stopped = true; t.stopReason = 'settlement'; t.stopTimer = 13; summary = 'Salvage aboard. The train idles briefly.'; break;
+    case 'mutiny:2': summary = `Walking west: ${lose(4, 'mutiny')}.`; morale(-8); break;
+    case 'salvage:0': addResource(ctx, 'scrap', 14); addResource(ctx, 'ammo', 10); t.stopped = true; t.stopReason = 'settlement'; t.stopTimer = 0; summary = 'Salvage aboard. The train idles briefly.'; break;
     case 'salvage:1': summary = 'The wreck slides past.'; break;
     case 'engineer:0': addCrew(state, 'engineer', 'Hale'); addResource(ctx, 'scrap', -3); ctx.bus.defer('crew:joined', { specialty: 'engineer', name: 'Hale' }); summary = 'Hale the engineer joins.'; break;
     case 'engineer:1': summary = 'The gauge keeps lying.'; break;
@@ -100,7 +105,7 @@ export function chooseEventOption(ctx: SimContext, index: number, expectedStep?:
     case 'mechanic:1': for (const c of t.cars) c.hp = Math.min(c.maxHp, c.hp + 10); summary = 'Every car patched up a little.'; break;
     case 'void_sermon:0': morale(5); summary = 'The medics talk them back.'; break;
     case 'void_sermon:1': morale(-6); summary = 'Doors locked. Nobody leaves.'; break;
-    case 'void_sermon:2': removePassengers(ctx, 5, 'walked into the void'); morale(2); summary = 'Five walk west into the dark.'; break;
+    case 'void_sermon:2': summary = `Walking west into the dark: ${lose(5, 'walked into the void')}.`; morale(2); break;
     case 'weather_rain:0': summary = `The barrels fill and the stew goes further: ${gain('food', 7)}.`; morale(-5); break;
     case 'weather_rain:1': addResource(ctx, 'scrap', -5); morale(9); summary = 'The roof holds. The barrels go back to the galley, dry.'; break;
     case 'weather_rain:2': for (const c of t.cars) c.heat = Math.max(0, c.heat - 30); morale(-4); summary = 'Steam lifts off every car. The passengers move their bedding.'; break;
