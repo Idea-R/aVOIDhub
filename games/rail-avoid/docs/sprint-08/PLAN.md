@@ -50,11 +50,20 @@ the gates below pass. Merging and publishing remain Shane's decision.
 - **Route choice:** on short phones the route sketch steps aside while the train is open, so no stop is half covered. At 568x320 it now fits at all; before, no stop could be tapped there.
 - **Upright phones:** Resume journey is no longer cut off with Large text. Bounties steps aside during a route choice, and the repair row while the train is open.
 
+## Round 6 results
+
+- **Runs that broke:** a town on the last planned tile is no longer skipped. After the Void Maw falls its rifts close, so the Last Gate can always be reached, and a train already standing on the gate wins. Undoing track with Lucky Spike refunds what it cost. Boarders keep the right car when one ahead is lost.
+- **Soak run:** `verify/balance/soak/run.mjs` plays many seeded runs and checks for stuck or corrupt ones. No honest run got past column 151, so everything at the Maw is staged.
+- **Every other phone screen:** title, menus, shop, events, expeditions, inspector, log and results fit or scroll at seven sizes (`verify/phone-screens-check.mjs`). Pop-up cards always open at the top, on desktop too.
+
 ## Later rounds, in order
 
 1. Spike Captain difficulty, art, placement and frequency, after a playtest.
 2. A pass with a real screen reader and a real phone.
 3. At 320x568 with Large text, the Bounties button covers part of the town name during a service stop. Every button still works.
+4. A 0.6 to 0.7 s freeze three to four seconds into a run on a tablet-sized screen. It was there before round 6. Suspect: the automatic quality change.
+5. Surveyor refund: plan with a Surveyor posted, unpost them, undo, and gain a rail. Needs the price paid stored per link.
+6. Stage the expedition defeat card on phones.
 
 ## Rules
 
